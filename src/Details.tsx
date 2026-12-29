@@ -1,9 +1,11 @@
 import { useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
-import { Check, ChevronDown, Heart, Plus, Smile, Trash2, X } from 'lucide-react'
-import type { Gif, Library, Metadata } from '../shared/models.ts'
+import { Check, ChevronDown, Download, Heart, Plus, Smile, Trash2, X } from 'lucide-react'
+import type { Reaction, Library, Metadata } from '../shared/models.ts'
+import { formatName } from '../shared/media.ts'
 import { normalize } from '../shared/search.ts'
 import { api, errorMessage } from './api.ts'
-import { DownloadLink, GifImage, isOwn, isRemote, PlayButton, ShareButton, type Card } from './Media.tsx'
+import { DownloadLink, MediaImage, isOwn, isRemote, PlayButton, ShareButton, type Card } from './Media.tsx'
+import { CategoryPicker } from './Categories.tsx'
 import { bytes, Credit, Dialog, duration, ErrorLine, moodEmoji, moods } from './ui.tsx'
 
 function splitTags(parts: string[]) {
@@ -21,12 +23,12 @@ const emojis = ['😂', '🤣', '😭', '🥹', '😍', '❤️', '🥰', '🥳'
   '✨', '💀', '👀', '🫠', '💜', '🤯', '😬', '🙃', '😴', '🤝', '👏', '👍', '🤔', '😱', '😡', '😻', '☕', '🚀']
 
 function Editor({ item, stats, saved, removed, close, ref }: {
-  item: Gif; stats?: Library; saved: (gif: Gif) => void; removed: () => void
+  item: Reaction; stats?: Library; saved: (item: Reaction) => void; removed: () => void
   close: () => void; ref: Ref<() => void>
 }) {
   const [fields, setFields] = useState<Metadata>({
     title: item.title, description: item.description, tags: item.tags, vibe: item.vibe, emoji: item.emoji,
-    favorite: item.favorite,
+    favorite: item.favorite, kind: item.kind,
   })
   const [tag, setTag] = useState('')
   const [error, setError] = useState('')
@@ -36,7 +38,7 @@ function Editor({ item, stats, saved, removed, close, ref }: {
   useImperativeHandle(ref, () => () => {
     if (busy) return
     if (confirm) { setConfirm(null); return }
-    const changed = tag.trim() || fields.title !== item.title || fields.description !== item.description ||
+    const changed = tag.trim() || fields.kind !== item.kind || fields.title !== item.title || fields.description !== item.description ||
       fields.vibe !== item.vibe || fields.emoji !== item.emoji || fields.favorite !== item.favorite ||
       fields.tags.length !== item.tags.length || fields.tags.some((t, i) => item.tags[i] !== t)
     if (changed) setConfirm('discard')
@@ -73,8 +75,8 @@ function Editor({ item, stats, saved, removed, close, ref }: {
     </div>
   </div>
   if (confirm === 'delete') return <div className="stack delete-confirm">
-    <h2>Удалить гифку?</h2>
-    <p>«{item.title}» и её описание будут удалены из коллекции. Вернуть файл не получится.</p>
+    <h2>Удалить из коллекции?</h2>
+    <p>Файл «{item.title}» и его описание будут удалены. Вернуть их не получится.</p>
     <ErrorLine text={error} />
     <div className="actions">
       <button className="button destructive" disabled={busy} onClick={remove}>Удалить</button>
@@ -83,7 +85,8 @@ function Editor({ item, stats, saved, removed, close, ref }: {
   </div>
   const heartLabel = fields.favorite ? 'Убрать из избранного' : 'В избранное'
   return <form className="editor stack" onSubmit={save}>
-    <h2>О гифке</h2>
+    <h2>О файле</h2>
+    <CategoryPicker value={fields.kind} choose={kind => { if (kind) update({ kind }) }} />
     <div className="title-field">
       <label className="field">Название
         <input value={fields.title} onChange={e => update({ title: e.target.value })} required maxLength={120} />
@@ -146,7 +149,7 @@ function Editor({ item, stats, saved, removed, close, ref }: {
     {item.source && <Credit source={item.source} />}
     <ErrorLine text={error} />
     <div className="editor-bottom">
-      <button type="button" className="icon danger" aria-label="Удалить гифку" title="Удалить гифку"
+      <button type="button" className="icon danger" aria-label="Удалить из коллекции" title="Удалить из коллекции"
         disabled={busy} onClick={() => setConfirm('delete')}><Trash2 size={19} /></button>
       <button type="submit" className="button primary" disabled={busy || !fields.title.trim()}>
         <Check size={18} />{busy ? 'Сохраняю…' : 'Сохранить'}
@@ -156,7 +159,7 @@ function Editor({ item, stats, saved, removed, close, ref }: {
 }
 
 export function Details({ item, stats, active, close, saved, removed, add, added }: {
-  item: Card; stats?: Library; active: boolean; close: () => void; saved: (gif: Gif) => void
+  item: Card; stats?: Library; active: boolean; close: () => void; saved: (item: Reaction) => void
   removed: () => void; add: () => void; added: boolean
 }) {
   const [playing, setPlaying] = useState(active)
@@ -164,15 +167,18 @@ export function Details({ item, stats, active, close, saved, removed, add, added
   const closeEditor = useRef<() => void>(null)
   return <Dialog title={item.title} close={() => (closeEditor.current ?? close)()} className="details-dialog">
     <div className="detail-media">
-      <div className="detail-image"><GifImage item={item} playing={playing} detail /></div>
+      <div className="detail-image"><MediaImage item={item} playing={playing} detail /></div>
       {!isRemote(item) && <div className="media-footer">
-        <div className="media-stats">{item.width} × {item.height} · {bytes(item.size)}{item.durationMs > 0 && ' · ' + duration(item.durationMs)}</div>
+        <div className="media-stats">{formatName(item.mimeType)} · {item.width} × {item.height} · {bytes(item.size)}{item.durationMs > 0 && ' · ' + duration(item.durationMs)}</div>
         <div className="actions">
           {item.durationMs > 0 && <PlayButton playing={playing} toggle={() => setPlaying(!playing)} />}
           <ShareButton item={item} error={setError} />
-          <DownloadLink item={item} label="Скачать" />
+          <DownloadLink item={item} label={isOwn(item) && item.stickerFile ? 'WebP' : 'Скачать'} />
         </div>
       </div>}
+      {isOwn(item) && item.stickerFile && <a href={item.stickerFile.url} download={item.stickerFile.filename} className="text-button sticker-source">
+        <Download size={16} /> Скачать исходник {item.stickerFile.filename.split('.').pop()?.toUpperCase()} · {bytes(item.stickerFile.size)}
+      </a>}
       <ErrorLine text={error} />
     </div>
     <div className="detail-info">

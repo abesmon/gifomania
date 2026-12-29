@@ -1,19 +1,20 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { Check, Download, Heart, ImageOff, Pause, Play, Plus, Share2 } from 'lucide-react'
-import type { Gif, Media, Pick, SearchResult } from '../shared/models.ts'
+import type { Reaction, Media, Pick, SearchResult } from '../shared/models.ts'
+import { extensions, formatName, originalName, type ImageMime } from '../shared/media.ts'
 import { duration } from './ui.tsx'
 
-export type Card = Gif | Pick | SearchResult
+export type Card = Reaction | Pick | SearchResult
 export const isRemote = (item: Card): item is SearchResult => 'key' in item
-export const isOwn = (item: Card): item is Gif => 'favorite' in item
+export const isOwn = (item: Card): item is Reaction => 'favorite' in item
 export const keyOf = (item: Card) => isRemote(item) ? item.key : item.id
-export const DragUrl = createContext<(item: Gif) => string>(item => item.fileUrl)
+export const DragUrl = createContext<(item: Reaction) => string>(item => item.fileUrl)
 
 // On Apple WebKit even one setData() replaces the system image pasteboard,
-// including the GIF, promised file and TIFF representation used by macOS apps.
+// including the original, promised file and TIFF representation used by macOS apps.
 const nativeDrag = navigator.vendor === 'Apple Computer, Inc.'
-const canShareGif = typeof navigator.share === 'function' &&
-  navigator.canShare?.({ files: [new File(['GIF'], 'image.gif', { type: 'image/gif' })] })
+const shareable = new Set((Object.keys(extensions) as ImageMime[]).filter(type => typeof navigator.share === 'function' &&
+  navigator.canShare?.({ files: [new File(['image'], originalName(type), { type })] })))
 
 const inFlight = new Map<string, Promise<File>>()
 // Share an original between the visible card, detail view and share sheet.
@@ -28,8 +29,8 @@ async function original(item: Media) {
   const loading = fetch(item.fileUrl).then(async res => {
     if (!res.ok) throw new Error('Original unavailable')
     const blob = await res.blob()
-    if (blob.type !== 'image/gif') throw new Error('Expected GIF')
-    const file = new File([blob], item.filename, { type: 'image/gif' })
+    if (blob.type !== item.mimeType || blob.size !== item.size) throw new Error('Unexpected file')
+    const file = new File([blob], item.filename, { type: item.mimeType })
     if (loadedFiles.size >= 128) loadedFiles.delete(loadedFiles.keys().next().value!)
     loadedFiles.set(item.fileUrl, new WeakRef(file))
     return file
@@ -43,10 +44,10 @@ function startDrag(event: DragEvent<HTMLImageElement>, item: Media, href: string
   const full = new URL(href, window.location.href)
   transfer.effectAllowed = 'copy'
   // Chromium uses DownloadURL for a desktop drop. Other targets may read a File or a URI instead.
-  transfer.setData('DownloadURL', 'image/gif:' + item.filename.replaceAll(':', '-') + ':' + full.href)
+  transfer.setData('DownloadURL', item.mimeType + ':' + item.filename.replaceAll(':', '-') + ':' + full.href)
   transfer.setData('text/uri-list', full.href)
   transfer.setData('text/plain', full.href)
-  // Native HTML can point to a blob URL or the paused WebP instead of the GIF.
+  // Native HTML can point to a blob URL or a thumbnail instead of the original.
   // The inert template avoids fetching a second copy on dragstart.
   const container = document.createElement('template')
   const image = container.content.ownerDocument.createElement('img')
@@ -54,7 +55,7 @@ function startDrag(event: DragEvent<HTMLImageElement>, item: Media, href: string
   image.alt = item.filename
   transfer.setData('text/html', image.outerHTML)
   transfer.setData('application/x-gifomania', item.id)
-  if (!Array.from(transfer.files).some(f => f.type === 'image/gif')) {
+  if (!Array.from(transfer.files).some(f => f.type === item.mimeType && f.size === item.size)) {
     try {
       for (let i = transfer.items.length - 1; i >= 0; i--) {
         if (transfer.items[i]?.kind === 'file') transfer.items.remove(i)
@@ -64,7 +65,7 @@ function startDrag(event: DragEvent<HTMLImageElement>, item: Media, href: string
   }
 }
 
-export function GifImage({ item, playing, detail = false }: { item: Card; playing: boolean; detail?: boolean }) {
+export function MediaImage({ item, playing, detail = false }: { item: Card; playing: boolean; detail?: boolean }) {
   const dragUrl = useContext(DragUrl)
   const image = useRef<HTMLImageElement>(null)
   const [near, setNear] = useState(detail)
@@ -80,7 +81,10 @@ export function GifImage({ item, playing, detail = false }: { item: Card; playin
     observer.observe(image.current)
     return () => observer.disconnect()
   }, [detail])
-  const load = !remote && (dragging || (near && (playing || hover || waiting)))
+  const still = !remote && item.durationMs === 0
+  // Scrolling through photos should only fetch thumbnails. Preload the
+  // original on pointer entry for a file drag, and always in the detail view.
+  const load = !remote && (dragging || (near && (hover || waiting || (still ? detail : playing))))
   useEffect(() => {
     if (!load || isRemote(item)) return
     let active = true
@@ -99,9 +103,9 @@ export function GifImage({ item, playing, detail = false }: { item: Card; playin
   }, [load, item.previewUrl])
 
   if (broken) return <span className="broken" role="img" aria-label="Превью недоступно"><ImageOff /></span>
-  const pausedSource = nativeDrag && !playing && !!loaded
+  const pausedSource = nativeDrag && !still && !playing && !!loaded
   const picture = <img ref={image} alt={item.title} decoding="async" loading={detail ? 'eager' : 'lazy'}
-    src={loaded && (playing || nativeDrag) ? loaded.url : item.previewUrl}
+    src={loaded && (still || playing || nativeDrag) ? loaded.url : item.previewUrl}
     className={pausedSource ? 'paused-original' : undefined}
     draggable={remote ? false : nativeDrag ? undefined : true}
     onDragStart={nativeDrag ? undefined : e => !remote && startDrag(e, item,
@@ -129,17 +133,18 @@ export function GifImage({ item, playing, detail = false }: { item: Card; playin
   }}>
     {picture}
     {pausedSource && <img className="still-preview" alt="" draggable={false} src={item.previewUrl} />}
-    {waiting && <span className="drag-wait" role="status">GIF ещё загружается…</span>}
+    {waiting && <span className="drag-wait" role="status">Файл ещё загружается…</span>}
   </a>
 }
 
 export function DownloadLink({ item, label }: { item: Media; label?: string }) {
+  const title = 'Скачать ' + formatName(item.mimeType)
   return <a href={item.fileUrl} download={item.filename} className={label ? 'button' : 'card-action'}
-    aria-label="Скачать GIF" title="Скачать GIF"><Download size={18} />{label}</a>
+    aria-label={title} title={title}><Download size={18} />{label}</a>
 }
 
 export function ShareButton({ item, error, compact }: { item: Media; error: (message: string) => void; compact?: boolean }) {
-  if (!canShareGif) return null
+  if (!shareable.has(item.mimeType)) return null
   async function share() {
     try {
       await navigator.share({ files: [await original(item)] })
@@ -147,8 +152,8 @@ export function ShareButton({ item, error, compact }: { item: Media; error: (mes
       if (!(e instanceof Error && e.name === 'AbortError')) error('Не получилось отправить файл. Попробуйте скачать его.')
     }
   }
-  return <button type="button" className={compact ? 'card-action share-gif' : 'button'} onClick={share}
-    aria-label="Поделиться" title="Поделиться GIF"><Share2 size={18} /></button>
+  return <button type="button" className={compact ? 'card-action share-file' : 'button'} onClick={share}
+    aria-label="Поделиться" title={'Поделиться ' + formatName(item.mimeType)}><Share2 size={18} /></button>
 }
 
 export function PlayButton({ playing, toggle }: { playing: boolean; toggle: () => void }) {
@@ -164,7 +169,7 @@ type TileProps = {
   added: boolean
   onOpen: () => void
   onAdd: () => void
-  onHeart: (gif: Gif) => void
+  onHeart: (item: Reaction) => void
   onShareError: (message: string) => void
 }
 
@@ -174,9 +179,9 @@ export function Tile({ item, playing, added, onOpen, onAdd, onHeart, onShareErro
   const favorite = own && item.favorite
   const label = favorite ? 'Убрать из избранного' : 'В избранное'
   const saveLabel = added ? 'Открыть в коллекции' : 'Добавить в коллекцию'
-  return <article className="tile" style={{ aspectRatio: ratio(item) }}>
+  return <article className="tile" data-kind={remote ? undefined : item.kind} style={{ aspectRatio: ratio(item) }}>
     <button type="button" className="open-tile" aria-label={item.title} onClick={onOpen}>
-      <GifImage item={item} playing={playing} />
+      <MediaImage item={item} playing={playing} />
     </button>
     <div className="card-shade" />
     {!remote && item.durationMs > 0 && <span className="duration">{duration(item.durationMs)}</span>}

@@ -9,7 +9,7 @@ export function openDatabase(dir: string) {
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;')
   db.function('norm', { deterministic: true }, s => normalize(String(s)))
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
-  if (version > 1) throw new Error('База данных создана более новой версией Gifomania.')
+  if (version > 2) throw new Error('База данных создана более новой версией Gifomania.')
   if (version === 0) {
     db.exec(`
       BEGIN IMMEDIATE;
@@ -65,6 +65,21 @@ export function openDatabase(dir: string) {
       PRAGMA user_version = 1;
       COMMIT;
     `)
+  }
+  if (version < 2) {
+    // All v1 originals are GIFs. Their paths, hashes and URLs stay unchanged.
+    transaction(db, () => {
+      db.exec(`
+        ALTER TABLE gifs ADD COLUMN mime_type TEXT NOT NULL DEFAULT 'image/gif'
+          CHECK(mime_type IN ('image/gif', 'image/jpeg', 'image/png', 'image/webp', 'image/avif'));
+        ALTER TABLE gifs ADD COLUMN kind TEXT NOT NULL DEFAULT 'gif'
+          CHECK(kind IN ('gif', 'meme', 'image', 'sticker'));
+        ALTER TABLE gifs ADD COLUMN sticker_filename TEXT;
+        ALTER TABLE gifs ADD COLUMN sticker_size INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX gifs_kind ON gifs(user_id, kind, created_at DESC);
+        PRAGMA user_version = 2;
+      `)
+    })
   }
   return db
 }

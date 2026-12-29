@@ -1,8 +1,9 @@
-import type { ApiToken, ErrorResponse, Gif, Library, Metadata, Page, Pick, Processing, SearchPage, Session } from '../shared/models.ts'
+import type { MediaKind } from '../shared/media.ts'
+import type { ApiToken, ErrorResponse, Reaction, Library, Metadata, Page, Pick, Processing, SearchPage, Session } from '../shared/models.ts'
 
 export class ApiError extends Error {
   code: string
-  existing?: Gif
+  existing?: Reaction
   constructor(data: ErrorResponse) {
     super(data.message)
     this.code = data.code
@@ -33,10 +34,11 @@ async function request<T>(path: string, method = 'GET', data?: object, signal?: 
 
 export type UploadProgress = Processing | { stage: 'uploading'; percent: number | null }
 export const isVideo = (file: File) => /\.mp4$/i.test(file.name) || file.type === 'video/mp4'
+export const isStickerSource = (file: File) => /\.(tgs|webm)$/i.test(file.name) || file.type === 'video/webm'
 
 // XHR reports bytes sent. Once the body is transferred the POST stays open
-// until the GIF is ready. Only slow requests need a separate progress check.
-async function upload(file: File, onProgress: (progress: UploadProgress) => void, signal: AbortSignal) {
+// until processing is done. Only slow requests need a separate progress check.
+async function upload(file: File, onProgress: (progress: UploadProgress) => void, signal: AbortSignal, kind?: MediaKind) {
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
   const xhr = new XMLHttpRequest()
   const stop = new AbortController()
@@ -50,16 +52,17 @@ async function upload(file: File, onProgress: (progress: UploadProgress) => void
   }
   const abort = () => xhr.abort()
   try {
-    return await new Promise<Gif>((resolve, reject) => {
+    return await new Promise<Reaction>((resolve, reject) => {
       signal.throwIfAborted()
       const data = new FormData()
+      if (kind) data.append('metadata', JSON.stringify({ kind }))
       data.append('file', file)
       xhr.upload.onprogress = event => {
         const percent = event.lengthComputable && event.total ? Math.floor(100 * event.loaded / event.total) : null
         onProgress({ stage: 'uploading', percent })
       }
       xhr.upload.onload = () => {
-        onProgress({ stage: isVideo(file) ? 'checking' : 'saving', percent: null })
+        onProgress({ stage: isVideo(file) || isStickerSource(file) ? 'checking' : 'saving', percent: null })
         timer = setTimeout(poll, 350)
       }
       xhr.onload = () => {
@@ -92,9 +95,9 @@ export const api = {
   createToken: (name: string) => request<ApiToken & { token: string }>('/tokens', 'POST', { name }),
   revokeToken: (id: string) => request<void>('/tokens/' + id, 'DELETE'),
   stats: (signal: AbortSignal) => request<Library>('/library', 'GET', undefined, signal),
-  list: (query: URLSearchParams, signal: AbortSignal) => request<Page<Gif>>('/gifs?' + query, 'GET', undefined, signal),
+  list: (query: URLSearchParams, signal: AbortSignal) => request<Page<Reaction>>('/gifs?' + query, 'GET', undefined, signal),
   upload,
-  save: (id: string, data: Partial<Metadata>) => request<Gif>('/gifs/' + id, 'PATCH', data),
+  save: (id: string, data: Partial<Metadata>) => request<Reaction>('/gifs/' + id, 'PATCH', data),
   remove: (id: string) => request<void>('/gifs/' + id, 'DELETE'),
   transfer: (id: string, key: string) => request<{ expiresAt: string }>('/gifs/' + id + '/transfer', 'POST', { key }),
   picks: async (): Promise<Pick[]> => {
@@ -102,8 +105,11 @@ export const api = {
     if (!res.ok) throw new Error('picks')
     return res.json()
   },
-  addPick: (id: string) => request<Gif>('/picks/' + id, 'POST'),
-  search: (provider: string, q: string, offset: number, signal: AbortSignal) =>
-    request<SearchPage>('/sources/' + provider + '/search?' + new URLSearchParams({ q, offset: String(offset) }), 'GET', undefined, signal),
-  import: (provider: string, key: string) => request<Gif>('/sources/' + provider + '/import', 'POST', { key }),
+  addPick: (id: string) => request<Reaction>('/picks/' + id, 'POST'),
+  search: (provider: string, q: string, offset: number, signal: AbortSignal, pictures: boolean) => {
+    const params = new URLSearchParams({ q, offset: String(offset) })
+    if (pictures) params.set('media', 'image')
+    return request<SearchPage>('/sources/' + provider + '/search?' + params, 'GET', undefined, signal)
+  },
+  import: (provider: string, key: string) => request<Reaction>('/sources/' + provider + '/import', 'POST', { key }),
 }

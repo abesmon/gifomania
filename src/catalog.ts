@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
+import type { MediaKind } from '../shared/media.ts'
 import type { Facet, Library, Pick, SortOrder } from '../shared/models.ts'
 import { searchable, terms } from '../shared/search.ts'
 import { api, errorMessage } from './api.ts'
 import { keyOf, type Card } from './Media.tsx'
 
 export type View = 'picks' | 'mine' | 'favorites' | 'online'
-export const titles = { picks: 'Подборка GIF', mine: 'Мои гифки', favorites: 'Избранное', online: 'Поиск в сети' }
-export type Filter = { search: string; tag: string; vibe: string; sort: SortOrder }
-export const defaults: Filter = { search: '', tag: '', vibe: '', sort: 'newest' }
+export const titles = { picks: 'Подборка', mine: 'Моя коллекция', favorites: 'Избранное', online: 'Поиск в сети' }
+export type Filter = { search: string; tag: string; vibe: string; kind: MediaKind | ''; sort: SortOrder }
+export const defaults: Filter = { search: '', tag: '', vibe: '', kind: '', sort: 'newest' }
 
 function facets(values: string[]): Facet[] {
   const counts = new Map<string, number>()
@@ -52,8 +53,8 @@ export function useCatalog({ view, filter, provider, submitted, revision }: Opti
   const [loading, setLoading] = useState(true)
   const active = useRef<AbortController | null>(null)
   const remote = view === 'online'
-  const { search, tag, vibe, sort } = filter
-  const query = JSON.stringify([view, remote ? submitted : search, tag, vibe, sort, provider])
+  const { search, tag, vibe, kind, sort } = filter
+  const query = JSON.stringify([view, remote ? submitted : search, tag, vibe, kind, sort, provider])
   const visible = results?.query === query ? results : undefined
   const localRevision = remote || view === 'picks' ? 0 : revision
 
@@ -73,17 +74,18 @@ export function useCatalog({ view, filter, provider, submitted, revision }: Opti
         if (!picks.length && !signal.aborted) setPicks(data)
         const tokens = terms(search)
         items = data.filter(item =>
-          (!tag || item.tags.includes(tag)) && (!vibe || item.vibe === vibe) &&
+          (!kind || item.kind === kind) && (!tag || item.tags.includes(tag)) && (!vibe || item.vibe === vibe) &&
           tokens.every(token => searchable(item).includes(token)))
         total = items.length
       } else if (remote) {
         if (submitted) {
-          const page = await api.search(provider, submitted, offset, signal)
+          const page = await api.search(provider, submitted, offset, signal, kind === 'image')
           items.push(...page.items)
           next = page.nextOffset
         }
       } else {
         const params = new URLSearchParams({ q: search, sort })
+        if (kind) params.set('kind', kind)
         if (tag) params.set('tag', tag)
         if (vibe) params.set('vibe', vibe)
         if (view === 'favorites') params.set('favorite', 'true')

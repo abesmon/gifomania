@@ -31,7 +31,7 @@ export function AuthDialog({ session, done, close }: {
       <div>
         <h2>{title}</h2>
         <p className="muted">{setup ? 'Создайте аккаунт владельца. После этого регистрация будет закрыта.' :
-          signup ? 'Собирайте гифки в личной коллекции.' : 'Войдите, чтобы открыть свою коллекцию.'}</p>
+          signup ? 'Собирайте любимые реакции в одном месте.' : 'Войдите, чтобы открыть свою коллекцию.'}</p>
       </div>
       {setup && <label className="field">Код первого запуска
         <input type="password" autoComplete="off" data-focus placeholder="Одноразовый код" value={setupCode} required
@@ -93,7 +93,7 @@ function ApiKeys() {
     catch { setError('Скопируйте ключ вручную из поля выше.') }
   }
   return <div className="stack">
-    <p className="muted">Ключ даёт клиенту доступ к вашей коллекции, включая изменение и удаление GIF. Передавайте его в заголовке <code>Authorization: Bearer …</code>.</p>
+    <p className="muted">Ключ даёт клиенту доступ к вашей коллекции, включая изменение и удаление файлов. Передавайте его в заголовке <code>Authorization: Bearer …</code>.</p>
     <a className="text-button self-start" target="_blank" rel="noreferrer" href="/openapi.json">Схема API v1 <ArrowUpRight size={16} /></a>
     {fresh ? <div className="notice stack">
       <strong>Скопируйте ключ сейчас</strong>
@@ -147,7 +147,7 @@ function AccountPanel({ session, stats, logout, links, changeLinks }: AccountPro
       <span className="avatar">{session.user?.username[0]?.toUpperCase()}</span>
       <div>
         <strong>{session.user?.username}</strong>
-        {stats && <small>{stats.total} GIF · {bytes(stats.bytes)}</small>}
+        {stats && <small>В коллекции {stats.total} · {bytes(stats.bytes)}</small>}
       </div>
     </div>
     {success && <p className="notice">Пароль изменён. Остальные сессии завершены, ключи API отозваны.</p>}
@@ -163,7 +163,7 @@ function AccountPanel({ session, stats, logout, links, changeLinks }: AccountPro
       <label className="transfer-setting">
         <input type="checkbox" checked={links} onChange={e => changeLinks(e.target.checked)} />
         <span>Временные ссылки при перетаскивании
-          <small>Для приложений, которые принимают только URL. Любой со ссылкой сможет скачать эту гифку без входа в течение двух минут. Настройка действует в этом браузере.</small>
+          <small>Для приложений, которые принимают только URL. Любой со ссылкой сможет скачать этот файл без входа в течение двух минут. Настройка действует в этом браузере.</small>
         </span>
       </label>
       <button className="account-item" onClick={() => { setChanging(true); setSuccess(false) }}>Сменить пароль <ChevronRight size={18} /></button>

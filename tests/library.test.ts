@@ -1,12 +1,41 @@
 import { strict as assert } from 'node:assert'
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import sharp from 'sharp'
-import type { Gif, Pick } from '../shared/models.ts'
+import type { Reaction, Pick } from '../shared/models.ts'
+import { openDatabase } from '../server/database.ts'
 import { Client, fixture } from './support.ts'
 
 const gif = await readFile('public/picks/sunset.gif')
+
+test('upgrading a populated v1 database keeps sessions, files, favorites and IDs across restarts', async t => {
+  const { client, dir } = await fixture(t)
+  await client.register('legacy')
+  const item = await client.upload(gif, 201, 'закат.gif', { tags: ['вечер'], emoji: '🌇', favorite: true })
+  // Recreate exactly the previous schema on the disposable test volume.
+  const legacy = new DatabaseSync(join(dir, 'gifomania.sqlite'))
+  try {
+    legacy.exec(`
+      DROP INDEX gifs_kind;
+      ALTER TABLE gifs DROP COLUMN mime_type;
+      ALTER TABLE gifs DROP COLUMN kind;
+      ALTER TABLE gifs DROP COLUMN sticker_filename;
+      ALTER TABLE gifs DROP COLUMN sticker_size;
+      PRAGMA user_version = 1;
+    `)
+  } finally { legacy.close() }
+  for (let restart = 0; restart < 2; restart++) {
+    const db = openDatabase(dir)
+    db.close()
+    const page = (await client.request('GET', '/gifs?kind=gif&favorite=true', 200)).json()
+    assert.deepEqual(page.items, [item])
+    const file = await client.request('GET', '/gifs/' + item.id + '/original.gif', 200)
+    assert.deepEqual(file.rawPayload, gif)
+    assert.equal((await client.upload(gif, 409)).existing.id, item.id)
+  }
+})
 
 test('uploads are private, verbatim and deduplicated independently per account', async t => {
   const { client, app, dir } = await fixture(t)
@@ -92,7 +121,7 @@ test('common Russian noun endings work in free text while tag and vibe filters s
   }
 })
 
-test('corrupt, non-GIF and oversize uploads leave no files', async t => {
+test('corrupt, unsupported and oversize uploads leave no files', async t => {
   const { client, dir } = await fixture(t, { MAX_FILE_MB: '1' })
   await client.register('one')
   await client.upload(Buffer.from('not a gif'), 422)
@@ -138,20 +167,25 @@ test('simultaneous duplicate imports leave a single row and pair of files', asyn
   assert.equal((await readdir(join(dir, 'files'))).length, 2)
 })
 
-test('bundled artwork is an opt-in catalog of real animated GIFs', async t => {
+test('bundled artwork is opt-in and supplies all four categories with accurate metadata', async t => {
   const { client } = await fixture(t)
   const picks = JSON.parse(await readFile('public/picks/index.json', 'utf8')) as Pick[]
-  assert.ok(picks.length >= 8)
+  assert.deepEqual(new Set(picks.map(p => p.kind)), new Set(['gif', 'image', 'meme', 'sticker']))
   await client.register('user')
   assert.equal((await client.request('GET', '/library', 200)).json().total, 0)
   for (const pick of picks) {
-    const item = (await client.request('POST', '/picks/' + pick.id, 201)).json<Gif>()
+    const item = (await client.request('POST', '/picks/' + pick.id, 201)).json<Reaction>()
     assert.equal(item.filename, pick.filename)
     assert.equal(item.width, pick.width)
     assert.equal(item.height, pick.height)
     assert.equal(item.durationMs, pick.durationMs)
-    assert.ok(item.durationMs > 0)
+    assert.equal(item.kind, pick.kind)
+    assert.equal(item.mimeType, pick.mimeType)
+    assert.equal(item.durationMs > 0, item.kind === 'gif')
     assert.equal(item.size, pick.size)
+    const original = await client.request('GET', item.fileUrl.slice('/api/v1'.length), 200)
+    assert.equal(original.headers['content-type'], item.mimeType)
+    assert.deepEqual(original.rawPayload, await readFile('public' + pick.fileUrl))
     assert.equal((await sharp('public' + pick.previewUrl).metadata()).format, 'webp')
   }
 })
@@ -162,7 +196,7 @@ test('optional transfer links require an owner session and expire on timeout, de
   const other = new Client(app)
   await client.register('owner')
   await other.register('other')
-  const gif = (await client.request('POST', '/picks/night', 201)).json<Gif>()
+  const gif = (await client.request('POST', '/picks/night', 201)).json<Reaction>()
   const apiKey = (await client.request('POST', '/tokens', 201, { name: 'tablet' })).json().token
   const issue = '/gifs/' + gif.id + '/transfer'
   const path = (key: string) => '/transfers/' + key + '/original.gif'
@@ -185,7 +219,7 @@ test('optional transfer links require an owner session and expire on timeout, de
   await guest.request('GET', path(key2), 200)
   await client.request('DELETE', '/gifs/' + gif.id, 204)
   await guest.request('GET', path(key2), 404)
-  const next = (await client.request('POST', '/picks/sunset', 201)).json<Gif>()
+  const next = (await client.request('POST', '/picks/sunset', 201)).json<Reaction>()
   const key3 = 'ef'.repeat(32)
   await client.request('POST', '/gifs/' + next.id + '/transfer', 201, { key: key3 })
   await guest.request('GET', path(key3), 200)

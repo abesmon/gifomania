@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gifomania API",
-    "version": "1.1.0",
-    "description": "Для клиентских приложений используйте ключ из настроек аккаунта и заголовок Authorization с типом Bearer. Изменения настроек безопасности требуют cookie сессии."
+    "version": "1.2.0",
+    "description": "Для клиентских приложений используйте ключ из настроек аккаунта и заголовок Authorization с типом Bearer. Изменения настроек безопасности требуют cookie сессии. Путь /gifs и схема Gif применяются ко всем категориям. Для скачивания используйте fileUrl."
   },
   "servers": [
     {
@@ -111,7 +111,7 @@
             }
           },
           "409": {
-            "description": "Повтор файла, занятый логин или ключ передачи. Для duplicate в поле existing возвращается GIF.",
+            "description": "Повтор файла, занятый логин или ключ передачи. Для duplicate в поле existing возвращается карточка.",
             "content": {
               "application/json": {
                 "schema": {
@@ -560,6 +560,14 @@
             "required": false
           },
           {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/MediaKind"
+            },
+            "required": false
+          },
+          {
             "name": "tag",
             "in": "query",
             "schema": {
@@ -661,7 +669,7 @@
         "tags": [
           "Коллекция"
         ],
-        "summary": "Загрузить GIF или преобразовать MP4 в GIF",
+        "summary": "Загрузить изображение, стикер или MP4",
         "parameters": [
           {
             "in": "header",
@@ -683,7 +691,7 @@
               },
               "encoding": {
                 "file": {
-                  "contentType": "image/gif, video/mp4"
+                  "contentType": "image/gif, image/jpeg, image/png, image/webp, image/avif, video/mp4, video/webm, application/gzip, application/x-tgsticker, application/octet-stream"
                 }
               }
             }
@@ -731,7 +739,7 @@
             }
           },
           "409": {
-            "description": "Дублирующийся GIF (duplicate, ссылка на карточку в existing) или активная загрузка с тем же идентификатором.",
+            "description": "Такой файл уже есть (duplicate, карточка в existing) или используется тот же идентификатор загрузки.",
             "content": {
               "application/json": {
                 "schema": {
@@ -741,7 +749,7 @@
             }
           },
           "413": {
-            "description": "Превышен лимит размера исходного файла или готового GIF.",
+            "description": "Превышен лимит размера исходного файла или результата конвертации.",
             "content": {
               "application/json": {
                 "schema": {
@@ -781,7 +789,7 @@
             }
           },
           "503": {
-            "description": "Для MP4 требуется доступный FFmpeg на сервере.",
+            "description": "Для MP4 и WebM требуется доступный FFmpeg на сервере.",
             "content": {
               "application/json": {
                 "schema": {
@@ -791,7 +799,7 @@
             }
           }
         },
-        "description": "В ответе на MP4 сервер возвращает готовый GIF без звука. Передача идентификатора загрузки для просмотра прогресса необязательна."
+        "description": "MP4 превращается в GIF без звука. Для TGS и WebM создаётся копия WebP и сохраняется исходник. Необязательное поле metadata.kind задаёт категорию вручную."
       }
     },
     "/uploads/{id}": {
@@ -976,7 +984,7 @@
         "tags": [
           "Коллекция"
         ],
-        "summary": "Удалить GIF и его метаданные",
+        "summary": "Удалить карточку, все её файлы и метаданные",
         "parameters": [
           {
             "in": "path",
@@ -1015,13 +1023,13 @@
         }
       }
     },
-    "/gifs/{id}/original.gif": {
+    "/gifs/{id}/original.{ext}": {
       "get": {
         "operationId": "getOriginal",
         "tags": [
           "Коллекция"
         ],
-        "summary": "Скачать оригинал",
+        "summary": "Скачать основной файл",
         "parameters": [
           {
             "in": "path",
@@ -1031,6 +1039,22 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "ext",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "gif",
+                "jpg",
+                "png",
+                "webp",
+                "avif"
+              ]
+            },
+            "description": "Расширение из поля fileUrl."
           },
           {
             "name": "download",
@@ -1050,6 +1074,83 @@
             "description": "Успешно",
             "content": {
               "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/avif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна авторизация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/gifs/{id}/sticker": {
+      "get": {
+        "operationId": "getStickerFile",
+        "tags": [
+          "Коллекция"
+        ],
+        "summary": "Скачать исходник стикера TGS или WebM",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/octet-stream": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -1183,7 +1284,7 @@
             }
           },
           "409": {
-            "description": "Повтор файла, занятый логин или ключ передачи. Для duplicate в поле existing возвращается GIF.",
+            "description": "Повтор файла, занятый логин или ключ передачи. Для duplicate в поле existing возвращается карточка.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1203,7 +1304,7 @@
             }
           },
           "422": {
-            "description": "Ошибка проверки GIF",
+            "description": "Ошибка проверки изображения",
             "content": {
               "application/json": {
                 "schema": {
@@ -1252,6 +1353,20 @@
               "default": 0
             },
             "required": false
+          },
+          {
+            "name": "media",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "gif",
+                "image"
+              ],
+              "default": "gif"
+            },
+            "description": "Выбор гифок или картинок для Wikimedia Commons."
           }
         ],
         "responses": {
@@ -1364,7 +1479,7 @@
                   "format": "binary"
                 }
               },
-              "image/webp": {
+              "image/jpeg": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -1376,7 +1491,13 @@
                   "format": "binary"
                 }
               },
-              "image/jpeg": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/avif": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -1486,7 +1607,7 @@
             }
           },
           "409": {
-            "description": "Повтор файла, занятый логин или ключ передачи. Для duplicate в поле existing возвращается GIF.",
+            "description": "Повтор файла, занятый логин или ключ передачи. Для duplicate в поле existing возвращается карточка.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1516,7 +1637,7 @@
             }
           },
           "422": {
-            "description": "Ошибка проверки GIF",
+            "description": "Ошибка проверки изображения",
             "content": {
               "application/json": {
                 "schema": {
@@ -1554,7 +1675,7 @@
         "tags": [
           "Коллекция"
         ],
-        "summary": "Включить передачу одной гифки по ссылке на 120 секунд",
+        "summary": "Включить передачу одного файла по ссылке на 120 секунд",
         "description": "Только для явно включённой передачи по URL. Любой, кто знает ключ, сможет получить исходный файл до истечения срока или завершения сессии.",
         "security": [
           {
@@ -1634,7 +1755,7 @@
             }
           },
           "409": {
-            "description": "Повтор файла, занятый логин или ключ передачи. Для duplicate в поле existing возвращается GIF.",
+            "description": "Повтор файла, занятый логин или ключ передачи. Для duplicate в поле existing возвращается карточка.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1656,13 +1777,13 @@
         }
       }
     },
-    "/transfers/{transferKey}/original.gif": {
+    "/transfers/{transferKey}/original.{ext}": {
       "get": {
         "operationId": "downloadTransfer",
         "tags": [
           "Коллекция"
         ],
-        "summary": "Получить гифку по временной ссылке",
+        "summary": "Получить файл по временной ссылке",
         "security": [],
         "parameters": [
           {
@@ -1673,6 +1794,22 @@
               "type": "string",
               "pattern": "^[0-9a-f]{64}$"
             }
+          },
+          {
+            "name": "ext",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "gif",
+                "jpg",
+                "png",
+                "webp",
+                "avif"
+              ]
+            },
+            "description": "Расширение из поля fileUrl."
           }
         ],
         "responses": {
@@ -1680,6 +1817,30 @@
             "description": "Успешно",
             "content": {
               "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/avif": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -1775,7 +1936,7 @@
           },
           "maxBytes": {
             "type": "integer",
-            "description": "Лимит GIF в байтах, включая результат конвертации."
+            "description": "Лимит изображения в байтах, включая результат конвертации."
           },
           "providers": {
             "type": "array",
@@ -2024,6 +2185,9 @@
           },
           "favorite": {
             "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MediaKind"
           }
         }
       },
@@ -2046,15 +2210,15 @@
           },
           "size": {
             "type": "integer",
-            "description": "Размер исходного файла в байтах"
+            "description": "Размер основного файла в байтах."
           },
           "durationMs": {
             "type": "integer",
-            "description": "Длина одного цикла. Для статического GIF значение равно 0."
+            "description": "Длина цикла в миллисекундах. Для статичных изображений равна нулю."
           },
           "fileUrl": {
             "type": "string",
-            "description": "Относительный путь от корня сервера, требует авторизации."
+            "description": "Относительный путь к изображению от корня сайта, требует авторизации. Для MP4 возвращает GIF, для TGS и WebM возвращает WebP."
           },
           "previewUrl": {
             "type": "string",
@@ -2106,6 +2270,30 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MediaKind"
+          },
+          "mimeType": {
+            "type": "string",
+            "enum": [
+              "image/gif",
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/avif"
+            ],
+            "description": "Фактический MIME-тип по адресу fileUrl."
+          },
+          "stickerFile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StickerFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2125,7 +2313,10 @@
           "favorite",
           "source",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "kind",
+          "mimeType",
+          "stickerFile"
         ]
       },
       "GifPage": {
@@ -2303,13 +2494,14 @@
           "file": {
             "type": "string",
             "format": "binary",
-            "description": "Один GIF или MP4 с видеодорожкой."
+            "description": "GIF, JPEG, PNG, WebP, AVIF, MP4 либо стикер TGS или WebM (VP9). Для TGS и WebM лимиты 1 МиБ и 3 секунды."
           },
           "metadata": {
             "type": "string",
             "description": "Сериализованный JSON по схеме Metadata.",
             "examples": [
-              "{\"title\":\"Ура\",\"tags\":[\"реакция\"],\"emoji\":\"🥳\"}"
+              "{\"title\":\"Ура\",\"tags\":[\"реакция\"],\"emoji\":\"🥳\"}",
+              "{\"kind\":\"meme\",\"title\":\"Утро\",\"emoji\":\"☕\"}"
             ]
           }
         },
@@ -2354,6 +2546,7 @@
               "checking",
               "converting",
               "optimizing",
+              "rendering",
               "saving"
             ]
           },
@@ -2364,12 +2557,43 @@
             ],
             "minimum": 0,
             "maximum": 99,
-            "description": "Процент текущего прохода или null для проверки и сохранения."
+            "description": "Процент текущего прохода. Для checking, rendering и saving возвращается null."
           }
         },
         "required": [
           "stage",
           "percent"
+        ]
+      },
+      "MediaKind": {
+        "type": "string",
+        "enum": [
+          "gif",
+          "meme",
+          "image",
+          "sticker"
+        ],
+        "description": "Категория в коллекции. Смена категории сохраняет формат файла."
+      },
+      "StickerFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string",
+            "description": "Приватный путь к загруженному TGS или WebM."
+          }
+        },
+        "required": [
+          "filename",
+          "size",
+          "url"
         ]
       }
     }

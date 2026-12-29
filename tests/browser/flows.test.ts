@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { chromium, webkit, type Page } from 'playwright-core'
 import { fixture } from '../support.ts'
+import { tgsFixture } from '../sticker.ts'
 import { videoFixture } from '../video.ts'
 
 const setupCode = 'disposable-local-setup-code'
@@ -48,7 +49,8 @@ async function drop(page: Page, path: string, name: string, padding = 0) {
   const body = await readFile(path, 'base64')
   await page.evaluate(({ body, name, padding }) => {
     const transfer = new DataTransfer()
-    const type = /\.mp4$/i.test(name) ? 'video/mp4' : 'image/gif'
+    const type = /\.mp4$/i.test(name) ? 'video/mp4' : /\.jpg$/i.test(name) ? 'image/jpeg' :
+      /\.webp$/i.test(name) ? 'image/webp' : 'image/gif'
     transfer.items.add(new File([Uint8Array.from(atob(body), c => c.charCodeAt(0)), new Uint8Array(padding)], name, { type }))
     for (const type of ['dragenter', 'dragover', 'drop']) {
       document.body.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }))
@@ -63,7 +65,7 @@ async function credentials(page: Page) {
 
 test('desktop – drop, first login, edit, search, download, drag out, duplicate, favorite and logout', async t => {
   const page = await start(t)
-  const guestSearch = page.getByRole('textbox', { name: 'Поиск GIF' })
+  const guestSearch = page.getByRole('textbox', { name: 'Поиск по коллекции' })
   await guestSearch.fill('клавиатура')
   await button(page, 'Сейчас всё сделаю').waitFor()
   assert.equal(await page.locator('.tile').count(), 1)
@@ -95,7 +97,7 @@ test('desktop – drop, first login, edit, search, download, drag out, duplicate
   await page.reload()
   await button(page, 'Каникулы').waitFor()
   await page.keyboard.press('/')
-  const search = page.getByRole('textbox', { name: 'Поиск GIF' })
+  const search = page.getByRole('textbox', { name: 'Поиск по коллекции' })
   assert.ok(await search.evaluate(el => el === document.activeElement))
   await search.fill('ЕЛКА 🍏 спок')
   await button(page, 'Каникулы').waitFor()
@@ -127,7 +129,7 @@ test('desktop – drop, first login, edit, search, download, drag out, duplicate
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Скачать GIF' }).click()])
   assert.deepEqual(await readFile(await download.path()), await readFile(path))
   await drop(page, path, 'other.gif')
-  await page.getByText('Такая гифка уже есть').waitFor()
+  await page.getByText('Этот файл уже в коллекции').waitFor()
   assert.equal(await page.locator('.tile').count(), 1)
   await screenshot(page, 'duplicate')
   await button(page, 'Открыть').click()
@@ -147,9 +149,9 @@ test('desktop – drop, first login, edit, search, download, drag out, duplicate
   await dialog.getByRole('button', { name: 'Войти' }).click()
   await button(page, 'Каникулы').waitFor()
   await button(page, 'Каникулы').click()
-  await button(page, 'Удалить гифку').click()
+  await button(page, 'Удалить из коллекции').click()
   await button(page, 'Удалить').click()
-  await page.getByText('Перетащите GIF или MP4 сюда').waitFor()
+  await page.getByText('Перетащите файлы сюда').waitFor()
   await screenshot(page, 'empty')
 })
 
@@ -162,7 +164,7 @@ test('mobile – sign up, save a pick, batch upload, change density, revoke a ke
   await credentials(page)
   await button(page, 'Создать аккаунт').click()
   await button(page, 'Сейчас всё сделаю').waitFor()
-  await button(page, 'Загрузить GIF или MP4').click()
+  await button(page, 'Загрузить файлы').click()
   await page.locator('input[type=file]').setInputFiles([
     'public/picks/night.gif', 'public/picks/cat.gif', 'public/picks/garden.gif', 'public/mark.svg',
   ])
@@ -204,7 +206,7 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
   await page.getByPlaceholder('Одноразовый код').fill(setupCode)
   await credentials(page)
   await button(page, 'Создать аккаунт').click()
-  await page.getByText('Перетащите GIF или MP4 сюда').waitFor()
+  await page.getByText('Перетащите файлы сюда').waitFor()
   await drop(page, 'public/picks/sunset.gif', 'sun.gif')
   await page.waitForSelector('.open-tile img[src^="blob:"]')
   await page.evaluate(() => {
@@ -228,9 +230,10 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
     })
   })
   const receiver = page.locator('#test-receiver')
-  const drag = async (paused = false) => {
+  const drag = async (paused = false, type = 'image/gif', name = 'sun.gif') => {
     const image = page.locator('.open-tile img').first()
     await image.hover()
+    if (type !== 'image/gif') await page.waitForSelector('.open-tile img[src^="blob:"]')
     if (engine === 'webkit') {
       await page.waitForSelector('.open-tile img[src^="blob:"]', { state: 'attached' })
       const info = await image.evaluate(async (el: HTMLImageElement) => {
@@ -248,8 +251,8 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
       assert.equal(link, href)
       assert.equal(await page.locator('.open-tile a[href]').count(), 0)
     } else {
-      assert.equal(files, 'image/gif')
-      assert.ok(download?.startsWith('image/gif:sun.gif:'))
+      assert.equal(files, type)
+      assert.ok(download?.startsWith(type + ':' + name + ':'))
     }
     assert.equal(await page.locator('.drop-overlay').count(), 0)
     assert.ok(href)
@@ -275,6 +278,16 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
     const response = await other.request.get(link)
     assert.equal(response.status(), 200)
     assert.deepEqual(await response.body(), await readFile('public/picks/sunset.gif'))
+    await drop(page, 'public/picks/approved.webp', 'happy.webp')
+    await button(page, 'happy').waitFor()
+    const [stickerTicket, sticker] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/transfer')), drag(false, 'image/webp', 'happy.webp'),
+    ])
+    assert.equal(stickerTicket.status(), 201)
+    assert.ok(sticker.endsWith('/original.webp'))
+    const webp = await other.request.get(sticker)
+    assert.equal(webp.headers()['content-type'], 'image/webp')
+    assert.deepEqual(await webp.body(), await readFile('public/picks/approved.webp'))
     await button(page, 'Настройки аккаунта').click()
     await button(page, 'Выйти из аккаунта').click()
     await button(page, 'Войти').waitFor()
@@ -328,11 +341,11 @@ if (engine === 'webkit') test('WebKit never drags a WebP placeholder or reimport
     assert.equal(await img.evaluate(el => el.dispatchEvent(new DragEvent('dragstart', {
       dataTransfer: new DataTransfer(), bubbles: true, cancelable: true,
     }))), false)
-    await page.getByText(/GIF ещё загружается/).waitFor()
+    await page.getByText(/Файл ещё загружается/).waitFor()
     assert.equal(await page.locator('.open-tile a[href]').count(), 0)
   } finally { resolve() }
   await page.waitForSelector('.open-tile img[src^="blob:"]')
-  await page.getByText(/GIF ещё загружается/).waitFor({ state: 'hidden' })
+  await page.getByText(/Файл ещё загружается/).waitFor({ state: 'hidden' })
   await img.evaluate(async (el: HTMLImageElement) => {
     await el.decode()
     el.dispatchEvent(new DragEvent('dragstart', { dataTransfer: new DataTransfer(), bubbles: true }))
@@ -370,7 +383,7 @@ test('multiple pages – edits keep the visible range, a fresh filter starts at 
   await tile.getByRole('button', { name: 'В избранное' }).click()
   await tile.getByRole('button', { name: 'Убрать из избранного' }).waitFor()
   assert.equal(await page.locator('.tile').count(), 43)
-  await page.getByRole('textbox', { name: 'Поиск GIF' }).fill('item-10')
+  await page.getByRole('textbox', { name: 'Поиск по коллекции' }).fill('item-10')
   await button(page, 'item-10').waitFor()
   assert.equal(await page.locator('.tile').count(), 1)
   await button(page, 'Очистить поиск').click()
@@ -384,11 +397,21 @@ test('online provider – only explicit search, preview, import, author and dupl
   const res = await page.request.post(base + '/api/v1/auth/register', { data: { username: 'online', password, setupCode } })
   assert.equal(res.status(), 201)
   const body = new Uint8Array(await readFile('public/picks/sunset.gif'))
+  const photo = new Uint8Array(await readFile('public/picks/sauna.jpg'))
   let searches = 0
   t.mock.method(globalThis, 'fetch', async (value: string | URL) => {
     const url = new URL(value)
     if (url.hostname === 'commons.wikimedia.org') {
       searches++
+      if (url.searchParams.get('gsrsearch')?.includes('filetype:bitmap')) {
+        return Response.json({ query: { pages: [{
+          index: 1, title: 'File:Капибара.jpg',
+          imageinfo: [{
+            width: 1024, height: 768, mime: 'image/jpeg', size: photo.length, url: 'https://upload.wikimedia.org/test.jpg',
+            descriptionurl: 'https://commons.wikimedia.org/wiki/File:Capybara.jpg',
+          }],
+        }] } })
+      }
       return Response.json({ query: { pages: [{
         index: 1, title: 'File:Закат.gif',
         imageinfo: [{
@@ -398,12 +421,13 @@ test('online provider – only explicit search, preview, import, author and dupl
         }],
       }] } })
     }
+    if (url.pathname === '/test.jpg') return new Response(photo, { headers: { 'Content-Type': 'image/jpeg' } })
     return new Response(body, { headers: { 'Content-Type': 'image/gif' } })
   })
   await page.reload()
-  await page.getByText('Перетащите GIF или MP4 сюда').waitFor()
+  await page.getByText('Перетащите файлы сюда').waitFor()
   await button(page, 'Поиск в сети').click()
-  const search = page.getByRole('textbox', { name: 'Поиск GIF' })
+  const search = page.getByRole('textbox', { name: 'Поиск в сети' })
   await search.fill('закат')
   assert.equal(searches, 0)
   await button(page, 'Найти').click()
@@ -415,11 +439,24 @@ test('online provider – only explicit search, preview, import, author and dupl
   await button(page, 'Найти').click()
   await page.locator('.tile').first().hover()
   await page.locator('.tile').getByRole('button', { name: 'Добавить в коллекцию' }).click()
-  await page.getByText('Такая гифка уже есть.').waitFor()
+  await page.getByText('Этот файл уже в коллекции.').waitFor()
   await button(page, 'Открыть').click()
-  await page.getByRole('heading', { name: 'О гифке' }).waitFor()
+  await page.getByRole('heading', { name: 'О файле' }).waitFor()
   await page.getByText(/Тестовый автор/).waitFor()
   assert.equal(searches, 2)
+  await page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).click()
+  await button(page, 'Искать').click()
+  await button(page, 'Картинки').click()
+  await search.fill('капибара')
+  assert.equal(searches, 2)
+  await button(page, 'Найти').click()
+  await button(page, 'Капибара').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Добавить в коллекцию' }).click()
+  await page.getByText('Добавлено в коллекцию').waitFor()
+  await button(page, 'Открыть').click()
+  assert.equal(await button(page, 'Картинка').getAttribute('aria-pressed'), 'true')
+  await page.getByRole('dialog').getByRole('link', { name: 'Скачать JPG' }).waitFor()
+  assert.equal(searches, 3)
 })
 
 test('session changes clear other tabs, including open details of a pasted GIF', async t => {
@@ -432,7 +469,7 @@ test('session changes clear other tabs, including open details of a pasted GIF',
   await page.getByPlaceholder('Одноразовый код').fill(setupCode)
   await credentials(page)
   await button(page, 'Создать аккаунт').click()
-  await second.getByText('Перетащите GIF или MP4 сюда').waitFor()
+  await second.getByText('Перетащите файлы сюда').waitFor()
   const body = await readFile('public/picks/garden.gif', 'base64')
   await second.evaluate(body => {
     const clipboard = new DataTransfer()
@@ -442,7 +479,7 @@ test('session changes clear other tabs, including open details of a pasted GIF',
     document.body.dispatchEvent(paste)
   }, body)
   await button(second, 'Сад').click()
-  await second.getByRole('heading', { name: 'О гифке' }).waitFor()
+  await second.getByRole('heading', { name: 'О файле' }).waitFor()
   await button(page, 'Настройки аккаунта').click()
   await button(page, 'Выйти из аккаунта').click()
   await button(second, 'Войти').waitFor()
@@ -456,9 +493,100 @@ async function loginForUpload(t: TestContext, mobile = false) {
   const auth = await page.request.post(base + '/api/v1/auth/register', { data: { username: 'upload', password, setupCode } })
   assert.equal(auth.status(), 201)
   await page.reload()
-  await page.getByText('Перетащите GIF или MP4 сюда').waitFor()
+  await page.getByText('Перетащите файлы сюда').waitFor()
   return page
 }
+
+test('mixed collection – categories, clipboard, changes, duplicate and verbatim download', async t => {
+  const page = await loginForUpload(t)
+  const dialog = page.getByRole('dialog')
+  await button(page, 'Загрузить файлы').click()
+  await button(page, 'Мем').click()
+  await page.locator('input[type=file]').setInputFiles(['public/picks/coffee.jpg', 'public/picks/plan.jpg'])
+  await page.getByText('Добавлено 2 из 2').waitFor()
+  await button(page, 'coffee').waitFor()
+  assert.equal(await button(page, 'Мемы').getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('.tile[data-kind="meme"]').count(), 2)
+  await drop(page, 'public/picks/sauna.jpg', 'Отдыхаю.jpg')
+  await button(page, 'Отдыхаю').click()
+  assert.equal(await button(page, 'Мем').getAttribute('aria-pressed'), 'true')
+  assert.equal(await dialog.locator('.play-toggle').count(), 0)
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), dialog.getByRole('link', { name: 'Скачать JPG' }).click(),
+  ])
+  assert.equal(download.suggestedFilename(), 'Отдыхаю.jpg')
+  assert.deepEqual(await readFile(await download.path()), await readFile('public/picks/sauna.jpg'))
+  await button(page, 'Картинка').click()
+  await dialog.locator('#tags').fill('выходные')
+  await button(page, 'Сохранить').click()
+  await button(page, 'Отдыхаю').waitFor({ state: 'hidden' })
+  await button(page, 'Картинки').click()
+  await button(page, 'Отдыхаю').waitFor()
+  await page.getByRole('textbox', { name: 'Поиск по коллекции' }).fill('#выходные')
+  await button(page, 'Отдыхаю').waitFor()
+  await button(page, 'Очистить поиск').click()
+  await button(page, 'Все').click()
+  await page.evaluate(body => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([Uint8Array.from(atob(body), c => c.charCodeAt(0))], 'Ужас.png', { type: 'image/png' }))
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+  }, await readFile('public/picks/deadlines.png', 'base64'))
+  await button(page, 'Ужас').waitFor()
+  await button(page, 'Стикеры').click()
+  await button(page, 'Ужас').waitFor()
+  assert.equal(await page.locator('.tile').count(), 1)
+  await drop(page, 'public/picks/coffee.jpg', 'повтор.jpg')
+  await page.getByText('Этот файл уже в коллекции').waitFor()
+  await page.locator('.upload-status').getByRole('button', { name: 'Открыть' }).click()
+  assert.equal(await dialog.getByLabel('Название').inputValue(), 'coffee')
+  assert.equal(await button(page, 'Мем').getAttribute('aria-pressed'), 'true')
+  await page.reload()
+  await button(page, 'Ужас').waitFor()
+  assert.equal(await page.locator('.tile').count(), 4)
+})
+
+test('mobile – filter the picks by type and keep the original sticker category after import', async t => {
+  const page = await start(t, true, true)
+  await button(page, 'Стикеры').click()
+  await button(page, 'Одобряю!').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Добавить в коллекцию' }).click()
+  await dialog.getByText('Создать аккаунт').click()
+  await credentials(page)
+  await button(page, 'Создать аккаунт').click()
+  await button(page, 'Одобряю!').click()
+  assert.equal(await button(page, 'Стикер').getAttribute('aria-pressed'), 'true')
+  await dialog.getByRole('button', { name: 'Закрыть' }).click()
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 750 })
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+    await button(page, 'Загрузить файлы').click()
+    const picker = dialog.getByRole('group', { name: 'Категория' })
+    assert.ok(await picker.evaluate(el => el.scrollWidth <= el.clientWidth), 'picker at ' + width)
+    await dialog.getByRole('button', { name: 'Закрыть' }).click()
+  }
+})
+
+test('animated sticker – pause, download the source and download the animated WebP separately', async t => {
+  const page = await loginForUpload(t)
+  const buffer = tgsFixture()
+  await page.locator('input[type=file]').setInputFiles({ name: 'Точка.tgs', mimeType: 'application/gzip', buffer })
+  await button(page, 'Точка').click()
+  const dialog = page.getByRole('dialog')
+  assert.equal(await button(page, 'Стикер').getAttribute('aria-pressed'), 'true')
+  await dialog.getByRole('button', { name: 'Приостановить анимацию' }).click()
+  await dialog.getByRole('button', { name: 'Включить анимацию' }).waitFor()
+  const [source] = await Promise.all([
+    page.waitForEvent('download'), dialog.getByRole('link', { name: /Скачать исходник TGS/ }).click(),
+  ])
+  assert.equal(source.suggestedFilename(), 'Точка.tgs')
+  assert.deepEqual(await readFile(await source.path()), buffer)
+  const [copy] = await Promise.all([
+    page.waitForEvent('download'), dialog.getByRole('link', { name: 'Скачать WebP' }).click(),
+  ])
+  assert.equal(copy.suggestedFilename(), 'Точка.webp')
+  assert.ok((await readFile(await copy.path())).includes('ANIM'))
+})
 
 test('GIF upload shows intermediate browser-reported progress on a slow connection', async t => {
   const page = await loginForUpload(t)
@@ -488,7 +616,7 @@ test('GIF upload shows intermediate browser-reported progress on a slow connecti
   const address = proxy.address()
   assert.ok(address && typeof address === 'object')
   await page.goto('http://127.0.0.1:' + address.port)
-  await page.getByText('Перетащите GIF или MP4 сюда').waitFor()
+  await page.getByText('Перетащите файлы сюда').waitFor()
   // Bytes after the GIF trailer let us exceed OS socket buffers without a large test asset.
   await drop(page, 'public/picks/cat.gif', 'Гифка с клавиатурой.gif', 12 * 1024 * 1024)
   const bar = page.getByRole('progressbar', { name: 'Загрузка' })
@@ -497,7 +625,7 @@ test('GIF upload shows intermediate browser-reported progress on a slow connecti
   assert.ok(value > 0 && value < 100)
   await page.getByText('Гифка с клавиатурой.gif').waitFor()
   await screenshot(page, 'upload-progress')
-  await page.getByText('Гифка добавлена').waitFor({ timeout: 16000 })
+  await page.getByText('Добавлено в коллекцию').waitFor({ timeout: 16000 })
   assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '100')
   await button(page, 'Гифка с клавиатурой').waitFor()
   await screenshot(page, 'upload-complete')
@@ -511,8 +639,8 @@ test('MP4 drop shows real conversion progress and mixed batches finish after a d
   const path = join(dir, 'clip.mp4')
   const input = page.locator('input[type=file]')
   assert.match((await input.getAttribute('accept'))!, /video\/mp4/)
-  await button(page, 'Загрузить GIF или MP4').click()
-  await page.getByRole('dialog').getByText(/Видео превратится/).waitFor()
+  await button(page, 'Загрузить файлы').click()
+  await page.getByRole('dialog').getByText(/MP4 .* GIF без звука/).waitFor()
   await screenshot(page, 'mp4-dialog')
   await page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).click()
   await drop(page, path, 'Длинное название клипа с видео 2026.MP4')
@@ -520,7 +648,7 @@ test('MP4 drop shows real conversion progress and mixed batches finish after a d
   await progress.and(page.locator('[aria-valuenow]:not([aria-valuenow="0"])')).waitFor({ timeout: 16000 })
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
   await screenshot(page, 'mp4-conversion')
-  await page.getByText('Гифка добавлена').waitFor({ timeout: 20000 })
+  await page.getByText('Добавлено в коллекцию').waitFor({ timeout: 20000 })
   await button(page, 'Длинное название клипа с видео 2026').waitFor()
   const catalog = await (await page.request.get(new URL('/api/v1/gifs', page.url()).href)).json()
   assert.equal(catalog.total, 1)
@@ -538,7 +666,7 @@ test('MP4 drop shows real conversion progress and mixed batches finish after a d
   await screenshot(page, 'mp4-queue')
   await page.getByText('Добавлено 1 из 3').waitFor({ timeout: 20000 })
   await page.getByText('Уже есть в коллекции').waitFor()
-  await page.getByText('Нужен файл в формате GIF или MP4.').waitFor()
+  await page.getByText(/Поддерживаются GIF, JPEG/).waitFor()
   await button(page, 'дом').waitFor()
   assert.equal(await page.locator('.tile').count(), 2)
 })

@@ -3,20 +3,25 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Attribution, Provider, SearchPage } from '../shared/models.ts'
+import { extensions, kinds } from '../shared/media.ts'
 import { requireUser } from './auth.ts'
 import type { Config, ProviderConfig } from './config.ts'
 import { HttpError, notFound } from './errors.ts'
-import { tooLarge, type GifLibrary } from './library.ts'
+import { imageType } from './images.ts'
+import { tooLarge, type MediaLibrary } from './library.ts'
 
 const pageSize = 12
 const commonsName = 'Wikimedia Commons'
 const searchParams = z.object({
   q: z.string().trim().min(1).max(150),
   offset: z.coerce.number().int().min(0).max(10000).default(0),
+  media: z.enum(['gif', 'image']).default('gif'),
 })
 const resultSchema = z.object({
   title: z.string().trim().min(1).max(500),
-  gifUrl: z.string().max(4096),
+  mediaUrl: z.string().min(1).max(4096).optional(),
+  gifUrl: z.string().min(1).max(4096).optional(),
+  kind: z.enum(kinds).optional(),
   previewUrl: z.string().max(4096).optional(),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
@@ -24,7 +29,8 @@ const resultSchema = z.object({
   author: z.string().optional(),
   license: z.string().optional(),
   licenseUrl: z.string().optional(),
-})
+}).refine(item => item.mediaUrl || item.gifUrl)
+  .transform(({ gifUrl, ...entry }) => ({ ...entry, mediaUrl: entry.mediaUrl ?? gifUrl! }))
 type Entry = z.infer<typeof resultSchema>
 const pageSchema = z.object({
   items: resultSchema.array().max(100),
@@ -33,7 +39,7 @@ const pageSchema = z.object({
 type Page = z.infer<typeof pageSchema>
 type Source = Provider & {
   mediaOrigins: string[]
-  search: (q: string, offset: number) => Promise<Page>
+  search: (q: string, offset: number, media: 'gif' | 'image') => Promise<Page>
 }
 type Ticket = {
   userId: string
@@ -53,7 +59,7 @@ async function download(url: string | URL, maxBytes: number, token?: string) {
       signal: AbortSignal.timeout(15_000),
       redirect: 'error',
       headers: {
-        'User-Agent': 'Gifomania/1.0 (self-hosted GIF collection)',
+        'User-Agent': 'Gifomania/1.0 (self-hosted reaction library, https://github.com/abesmon/gifomania)',
         ...(token && { Authorization: 'Bearer ' + token }),
       },
     })
@@ -116,11 +122,12 @@ function commons(maxBytes: number): Source {
   return {
     id: 'commons', name: commonsName,
     mediaOrigins: ['https://upload.wikimedia.org', 'https://thumb.wikimedia.org'],
-    async search(q, offset) {
+    async search(q, offset, media) {
       const url = new URL('https://commons.wikimedia.org/w/api.php')
       url.search = new URLSearchParams({
         action: 'query', format: 'json', formatversion: '2', generator: 'search',
-        gsrsearch: q + ' filemime:gif', gsrnamespace: '6', gsrlimit: String(pageSize), gsroffset: String(offset),
+        gsrsearch: q + (media === 'image' ? ' filetype:bitmap -filemime:gif' : ' filemime:gif'),
+        gsrnamespace: '6', gsrlimit: String(pageSize), gsroffset: String(offset),
         prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '330',
         iiextmetadatafilter: 'Artist|LicenseShortName|LicenseUrl',
       }).toString()
@@ -138,11 +145,12 @@ function commons(maxBytes: number): Source {
       const items: Entry[] = []
       for (const page of (parsed.data.query?.pages ?? []).sort((a, b) => a.index - b.index)) {
         const info = page.imageinfo?.[0]
-        if (!info || info.mime !== 'image/gif' || info.size > maxBytes) continue
+        if (!info || info.size > maxBytes || !Object.hasOwn(extensions, info.mime)) continue
+        if ((media === 'gif') !== (info.mime === 'image/gif')) continue
         const meta = info.extmetadata
         items.push({
-          title: page.title.replace(/^File:/, '').replace(/\.gif$/i, '').replaceAll('_', ' '),
-          width: info.width, height: info.height, gifUrl: info.url,
+          title: page.title.replace(/^File:/, '').replace(/\.(gif|jpe?g|png|webp|avif)$/i, '').replaceAll('_', ' '),
+          width: info.width, height: info.height, mediaUrl: info.url, kind: media,
           previewUrl: info.thumburl, url: info.descriptionurl,
           author: plainText(meta?.Artist?.value), license: plainText(meta?.LicenseShortName?.value),
           licenseUrl: meta?.LicenseUrl?.value,
@@ -173,15 +181,7 @@ export function createSources(config: Config) {
   return [...(config.commons ? [commons(config.maxBytes)] : []), ...config.sources.map(custom)]
 }
 
-function previewType(data: Buffer) {
-  if (/^GIF8[79]a/.test(data.toString('latin1', 0, 6))) return 'image/gif'
-  if (data.toString('hex', 0, 3) === 'ffd8ff') return 'image/jpeg'
-  if (data.toString('hex', 0, 8) === '89504e470d0a1a0a') return 'image/png'
-  if (data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return 'image/webp'
-  throw unavailable()
-}
-
-export function registerProviders(app: FastifyInstance, library: GifLibrary, sources: Source[], config: Config) {
+export function registerProviders(app: FastifyInstance, library: MediaLibrary, sources: Source[], config: Config) {
   // Clients receive a short-lived handle, never the provider token or an arbitrary URL fetch endpoint.
   const tickets = new Map<string, Ticket>()
   function getTicket(userId: string, provider: string, key: string) {
@@ -197,11 +197,11 @@ export function registerProviders(app: FastifyInstance, library: GifLibrary, sou
     const userId = requireUser(request).id
     const provider = sources.find(p => p.id === request.params.provider)
     if (!provider) throw notFound()
-    const { q, offset } = searchParams.parse(request.query)
-    const page = await provider.search(q, offset)
+    const { q, offset, media } = searchParams.parse(request.query)
+    const page = await provider.search(q, offset, media)
     const items = []
     for (const entry of page.items) {
-      if (![entry.gifUrl, entry.previewUrl ?? entry.gifUrl].every(link =>
+      if (![entry.mediaUrl, entry.previewUrl ?? entry.mediaUrl].every(link =>
         httpLink(link) && provider.mediaOrigins.includes(new URL(link).origin))) continue
       const source = {
         name: provider.name, url: httpLink(entry.url), author: plainText(entry.author),
@@ -222,17 +222,19 @@ export function registerProviders(app: FastifyInstance, library: GifLibrary, sou
   app.get<{ Params: { provider: string; key: string } }>('/sources/:provider/preview/:key', async (request, reply) => {
     const { provider, key } = request.params
     const { entry } = getTicket(requireUser(request).id, provider, key)
-    const data = await download(entry.previewUrl ?? entry.gifUrl, config.maxBytes)
-    return reply.type(previewType(data)).send(data)
+    const data = await download(entry.previewUrl ?? entry.mediaUrl, config.maxBytes)
+    const type = imageType(data)
+    if (!type) throw unavailable()
+    return reply.type(type).send(data)
   })
 
   app.post<BySource>('/sources/:provider/import', limited, async (request, reply) => {
     const { id } = requireUser(request)
     const { key } = z.object({ key: z.uuid() }).strict().parse(request.body)
     const { entry, source } = getTicket(id, request.params.provider, key)
-    const data = await download(entry.gifUrl, config.maxBytes)
+    const data = await download(entry.mediaUrl, config.maxBytes)
     const title = entry.title.slice(0, 120).toWellFormed()
-    const gif = await library.add(id, data, title, { title }, source)
-    return reply.code(201).send(gif)
+    const item = await library.add(id, data, title, entry.kind ? { title, kind: entry.kind } : { title }, { source })
+    return reply.code(201).send(item)
   })
 }

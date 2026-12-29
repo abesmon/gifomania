@@ -97,3 +97,48 @@ test('provider errors do not break local search', async t => {
   await client.request('GET', '/sources/commons/search?q=cat', 502)
   await client.request('GET', '/gifs?q=cat', 200)
 })
+
+test('Commons photo searches exclude GIF and unsupported formats, custom providers may label a meme', async t => {
+  const provider = { id: 'memes', name: 'Мемы', url: 'https://memes.example.test/search' }
+  const { client } = await fixture(t, { GIF_SOURCES: JSON.stringify([provider]) })
+  await client.register('photos')
+  const photo = new Uint8Array(await readFile('public/picks/sauna.jpg'))
+  const meme = new Uint8Array(await readFile('public/picks/plan.jpg'))
+  t.mock.method(globalThis, 'fetch', async (input: string | URL) => {
+    const url = new URL(input)
+    if (url.hostname === 'commons.wikimedia.org') {
+      assert.equal(url.searchParams.get('gsrsearch'), 'zen filetype:bitmap -filemime:gif')
+      const pages = ['image/jpeg', 'image/gif', 'image/svg+xml', 'image/tiff'].map((mime, index) => ({
+        index, title: 'File:On_vacation.JPG', imageinfo: [{
+          url: 'https://upload.wikimedia.org/a.jpg', mime, size: photo.length, descriptionurl: 'https://commons.wikimedia.org/wiki/File:a.jpg',
+          width: 1024, height: 768,
+        }],
+      }))
+      return Response.json({ query: { pages } })
+    }
+    if (url.hostname === 'upload.wikimedia.org') return new Response(photo)
+    if (url.pathname === '/search') return Response.json({ items: [
+      { title: 'Отдых', kind: 'meme', mediaUrl: 'https://memes.example.test/a.jpg' },
+      { title: 'Blocked', mediaUrl: 'https://other.example.test/a.jpg' },
+    ] })
+    return new Response(meme)
+  })
+  await client.request('GET', '/sources/commons/search?q=zen&media=other', 400)
+  for (const [path, kind, title, data] of [
+    ['/sources/commons', 'image', 'On vacation', photo],
+    ['/sources/memes', 'meme', 'Отдых', meme],
+  ] as const) {
+    const query = path + '/search?q=zen' + (kind === 'image' ? '&media=image' : '')
+    const results = (await client.request('GET', query, 200)).json().items
+    assert.equal(results.length, 1)
+    const { key } = results[0]
+    const preview = await client.request('GET', path + '/preview/' + key, 200)
+    assert.equal(preview.headers['content-type'], 'image/jpeg')
+    assert.equal(preview.rawPayload.compare(data), 0)
+    const saved = (await client.request('POST', path + '/import', 201, { key })).json()
+    assert.equal(saved.title, title)
+    assert.equal(saved.kind, kind)
+    assert.equal(saved.mimeType, 'image/jpeg')
+    assert.equal(saved.size, data.length)
+  }
+})

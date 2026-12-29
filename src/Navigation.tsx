@@ -7,10 +7,10 @@ import { Dialog, moodEmoji, moods, SelectMenu } from './ui.tsx'
 import { PlayButton } from './Media.tsx'
 
 const sections = [
-  { view: 'mine', label: 'Мои гифки', icon: Images },
-  { view: 'favorites', label: 'Избранное', icon: Heart },
-  { view: 'picks', label: 'Подборка GIF', icon: Compass },
-  { view: 'online', label: 'Поиск в сети', icon: Globe2 },
+  { view: 'mine', label: titles.mine, icon: Images },
+  { view: 'favorites', label: titles.favorites, icon: Heart },
+  { view: 'picks', label: titles.picks, icon: Compass },
+  { view: 'online', label: titles.online, icon: Globe2 },
 ] as const
 
 const colors = ['#bd96ff', '#ff9675', '#77c9ff', '#f088bd', '#5fd4a4', '#ffd263', '#a29bff']
@@ -86,7 +86,7 @@ export function Vibes({ items, active, choose }: { items: Facet[]; active: strin
   }
   const sorted = [...items].sort((a,b) => rank(a) - rank(b))
   return <div className="vibes" aria-label="Вайб">
-    <button type="button" className="chip" onClick={() => choose('')} aria-pressed={!active}>Все</button>
+    <button type="button" className="chip" onClick={() => choose('')} aria-pressed={!active}>Все вайбы</button>
     {sorted.map(({ name }) => <button type="button" key={name} className="chip" aria-pressed={active === name}
       onClick={() => choose(active === name ? '' : name)}><span>{moodEmoji(name)}</span>{name}</button>)}
   </div>
@@ -126,17 +126,18 @@ export function Help({ close, openKeys }: { close: () => void; openKeys: () => v
   return <Dialog title="Как пользоваться" close={close} className="help-dialog">
     <div className="stack">
       <h2>Как пользоваться</h2>
-      <div><h3>Добавляйте гифки</h3>
-        <p>Перетащите GIF или MP4 в окно, вставьте файл из буфера обмена или нажмите «Загрузить». Из MP4 сохранится только зацикленная гифка без звука. Повторы пропускаются.</p>
+      <div><h3>Собирайте реакции</h3>
+        <p>Перетащите файлы в галерею, вставьте из буфера или нажмите «Загрузить». Чтобы добавить мем, откройте «Мемы» и перетащите картинку туда. Повторы пропускаются.</p>
+        <p>MP4 превратится в GIF без звука. Для стикеров TGS и WebM сохраняются исходник и версия в WebP.</p>
       </div>
       <div><h3>Находите быстрее</h3>
-        <p>Откройте гифку, добавьте описание, теги, вайб и эмодзи. Начните поиск с <kbd>/</kbd>. Для сброса нажмите <kbd>Esc</kbd>.</p>
+        <p>Откройте карточку, выберите категорию, добавьте описание, теги, вайб и эмодзи. Начните поиск с <kbd>/</kbd>. Для сброса нажмите <kbd>Esc</kbd>.</p>
       </div>
       <div><h3>Перетаскивайте из галереи</h3>
-        <p>Потяните за гифку и отпустите в нужном приложении. Если Telegram на Mac показывает один кадр, нажмите «Поделиться» или перетащите скачанный GIF из «Загрузок». Временные ссылки в настройках нужны только для приложений, которые принимают URL.</p>
+        <p>Потяните за изображение и отпустите в нужном приложении. Если Telegram на Mac показывает один кадр, нажмите «Поделиться» или перетащите скачанный GIF из «Загрузок». Временные ссылки в настройках нужны только для приложений, которые принимают URL.</p>
       </div>
       <div><h3>Ищите в других источниках</h3>
-        <p>Подборка GIF встроена в сервис. Для внешнего поиска выберите «Поиск в сети» и укажите источник. Доступность зависит от настроек сервера.</p>
+        <p>Подборка реакций встроена в сервис. Для внешнего поиска выберите «Поиск в сети» и укажите источник. Доступность зависит от настроек сервера.</p>
       </div>
       <button type="button" className="text-button self-start" onClick={openKeys}><CodeXml size={17} />Подключить клиент через API</button>
     </div>

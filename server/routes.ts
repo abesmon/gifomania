@@ -4,15 +4,22 @@ import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
+import { extensions } from '../shared/media.ts'
 import type { Pick } from '../shared/models.ts'
 import { findSession, requireUser, sessionHash } from './auth.ts'
 import type { Config } from './config.ts'
 import { HttpError, notFound } from './errors.ts'
-import { listSchema, metadataSchema, type GifLibrary } from './library.ts'
+import { listSchema, metadataSchema, type MediaLibrary } from './library.ts'
 
 type ById = { Params: { id: string } }
 
-export function registerLibrary(app: FastifyInstance, library: GifLibrary, config: Config) {
+function disposition(name: string, download: boolean) {
+  const filename = encodeURIComponent(name).replace(/'/g, '%27')
+  const ext = name.split('.').at(-1)
+  return (download ? 'attachment' : 'inline') + '; filename="gifomania.' + ext + '"; filename*=UTF-8\'\'' + filename
+}
+
+export function registerLibrary(app: FastifyInstance, library: MediaLibrary, config: Config) {
   app.get('/library', async request => library.stats(requireUser(request).id))
   app.get('/gifs', async request => library.list(requireUser(request).id, listSchema.parse(request.query)))
   app.get<ById>('/gifs/:id', async request => library.find(requireUser(request).id, request.params.id))
@@ -28,19 +35,28 @@ export function registerLibrary(app: FastifyInstance, library: GifLibrary, confi
     return reply.code(204).send()
   })
 
-  app.get<ById & { Querystring: { download?: string } }>('/gifs/:id/original.gif', async (request, reply) => {
-    const gif = library.find(requireUser(request).id, request.params.id)
-    const type = request.query.download === '1' ? 'attachment' : 'inline'
-    const filename = encodeURIComponent(gif.filename).replace(/'/g, '%27')
-    return reply.type('image/gif')
-      .header('Content-Length', gif.size)
-      .header('Content-Disposition', type + '; filename="gifomania.gif"; filename*=UTF-8\'\'' + filename)
-      .send(createReadStream(library.paths(gif.id).original))
+  app.get<{ Params: { id: string; ext: string }; Querystring: { download?: string } }>('/gifs/:id/original.:ext', async (request, reply) => {
+    const item = library.find(requireUser(request).id, request.params.id)
+    const ext = extensions[item.mimeType]
+    if (request.params.ext !== ext) throw notFound()
+    return reply.type(item.mimeType)
+      .header('Content-Length', item.size)
+      .header('Content-Disposition', disposition(item.filename, request.query.download === '1'))
+      .send(createReadStream(library.paths(item).original))
+  })
+
+  app.get<ById>('/gifs/:id/sticker', async (request, reply) => {
+    const item = library.find(requireUser(request).id, request.params.id)
+    if (!item.stickerFile) throw notFound()
+    return reply.type('application/octet-stream')
+      .header('Content-Length', item.stickerFile.size)
+      .header('Content-Disposition', disposition(item.stickerFile.filename, true))
+      .send(createReadStream(library.paths(item).sticker))
   })
 
   app.get<ById>('/gifs/:id/preview.webp', async (request, reply) => {
-    const gif = library.find(requireUser(request).id, request.params.id)
-    return reply.type('image/webp').send(createReadStream(library.paths(gif.id).preview))
+    const item = library.find(requireUser(request).id, request.params.id)
+    return reply.type('image/webp').send(createReadStream(library.paths(item).preview))
   })
 
   app.post<ById>('/picks/:id', async (request, reply) => {
@@ -48,35 +64,36 @@ export function registerLibrary(app: FastifyInstance, library: GifLibrary, confi
     const picks: Pick[] = JSON.parse(await readFile(join(config.picksDir, 'index.json'), 'utf8'))
     const pick = picks.find(item => item.id === request.params.id)
     if (!pick) throw notFound()
-    const { title, description, tags, vibe, emoji, filename } = pick
+    const { title, description, tags, vibe, emoji, filename, kind } = pick
     const data = await readFile(join(config.picksDir, filename))
-    const gif = await library.add(user.id, data, filename, { title, description, tags, vibe, emoji }, { name: 'Gifomania' })
-    return reply.code(201).send(gif)
+    const item = await library.add(user.id, data, filename, { title, description, tags, vibe, emoji, kind }, { source: { name: 'Gifomania' } })
+    return reply.code(201).send(item)
   })
 }
 
-export function registerTransfers(app: FastifyInstance, library: GifLibrary, db: DatabaseSync) {
-  const transfers = new Map<string, { hash: string; gifId: string; expires: number }>()
+export function registerTransfers(app: FastifyInstance, library: MediaLibrary, db: DatabaseSync) {
+  const transfers = new Map<string, { hash: string; itemId: string; expires: number }>()
   const limited = { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }
   app.post<ById>('/gifs/:id/transfer', limited, async (request, reply) => {
     const user = requireUser(request, true)
     const { key } = z.object({ key: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(request.body)
-    const gif = library.find(user.id, request.params.id)
+    const item = library.find(user.id, request.params.id)
     if (transfers.has(key)) throw new HttpError(409, 'key_in_use', 'Создайте новую ссылку.')
     if (transfers.size >= 1024) transfers.delete(transfers.keys().next().value!)
     const expires = Date.now() + 120_000
-    transfers.set(key, { hash: sessionHash(request), gifId: gif.id, expires })
+    transfers.set(key, { hash: sessionHash(request), itemId: item.id, expires })
     return reply.code(201).send({ expiresAt: new Date(expires).toISOString() })
   })
 
-  app.get<{ Params: { key: string } }>('/transfers/:key/original.gif', async (request, reply) => {
+  app.get<{ Params: { key: string; ext: string } }>('/transfers/:key/original.:ext', async (request, reply) => {
     const ticket = transfers.get(request.params.key)
     if (!ticket || ticket.expires <= Date.now()) throw notFound()
     const user = findSession(db, ticket.hash)
     if (!user) throw notFound()
-    const gif = library.find(user.id, ticket.gifId)
-    return reply.type('image/gif').header('Content-Length', gif.size)
+    const item = library.find(user.id, ticket.itemId)
+    if (request.params.ext !== extensions[item.mimeType]) throw notFound()
+    return reply.type(item.mimeType).header('Content-Length', item.size)
       .header('Cross-Origin-Resource-Policy', 'cross-origin')
-      .send(createReadStream(library.paths(gif.id).original))
+      .send(createReadStream(library.paths(item).original))
   })
 }

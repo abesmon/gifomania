@@ -1,3 +1,5 @@
+import type { ImageMime, MediaKind } from './media.ts'
+
 export type User = { id: string; username: string }
 export type Provider = { id: string; name: string }
 export type Session = {
@@ -12,11 +14,12 @@ export type Session = {
 }
 
 export type Processing = {
-  stage: 'checking' | 'converting' | 'optimizing' | 'saving'
+  stage: 'checking' | 'converting' | 'optimizing' | 'rendering' | 'saving'
   percent: number | null
 }
 
 export type Metadata = {
+  kind: MediaKind
   title: string
   description: string
   tags: string[]
@@ -35,6 +38,7 @@ export type Attribution = {
 
 export type Media = {
   id: string
+  mimeType: ImageMime
   width: number
   height: number
   fileUrl: string
@@ -44,8 +48,9 @@ export type Media = {
   filename: string
 }
 
-export type Gif = Media & Metadata & {
+export type Reaction = Media & Metadata & {
   source: Attribution | null
+  stickerFile: { filename: string; size: number; url: string } | null
   createdAt: string
   updatedAt: string
 }
@@ -72,4 +77,4 @@ export type Library = {
 }
 export type SortOrder = 'newest' | 'oldest' | 'title' | 'largest'
 export type ApiToken = { id: string; name: string; createdAt: string; lastUsedAt: string | null }
-export type ErrorResponse = { code: string; message: string; existing?: Gif }
+export type ErrorResponse = { code: string; message: string; existing?: Reaction }

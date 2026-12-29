@@ -16,7 +16,9 @@
     "size": 1296011,
     "durationMs": 2000,
     "fileUrl": "/picks/cat.gif",
-    "previewUrl": "/picks/cat.webp"
+    "previewUrl": "/picks/cat.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "sunset",
@@ -35,7 +37,72 @@
     "size": 176479,
     "durationMs": 3200,
     "fileUrl": "/picks/sunset.gif",
-    "previewUrl": "/picks/sunset.webp"
+    "previewUrl": "/picks/sunset.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
+  },
+  {
+    "id": "approved",
+    "title": "Одобряю!",
+    "description": "Зелёный лягушонок показывает большой палец. Класс, так держать!",
+    "tags": [
+      "одобрение",
+      "реакции",
+      "лягушка"
+    ],
+    "vibe": "Мило",
+    "emoji": "👍",
+    "filename": "approved.webp",
+    "width": 512,
+    "height": 512,
+    "size": 64688,
+    "durationMs": 0,
+    "fileUrl": "/picks/approved.webp",
+    "previewUrl": "/picks/approved-preview.webp",
+    "mimeType": "image/webp",
+    "kind": "sticker"
+  },
+  {
+    "id": "coffee",
+    "title": "Утро уже лишнее",
+    "description": "Сонная сова смотрит на мир поверх кружки кофе. Утро уже лишнее.",
+    "tags": [
+      "утро",
+      "кофе",
+      "работа"
+    ],
+    "vibe": "Жиза",
+    "emoji": "☕",
+    "filename": "coffee.jpg",
+    "width": 1024,
+    "height": 1024,
+    "size": 241897,
+    "durationMs": 0,
+    "fileUrl": "/picks/coffee.jpg",
+    "previewUrl": "/picks/coffee-preview.webp",
+    "mimeType": "image/jpeg",
+    "kind": "meme"
+  },
+  {
+    "id": "sauna",
+    "title": "Поймал дзен",
+    "description": "Капибара с мандарином на голове отдыхает в горячем источнике.",
+    "tags": [
+      "капибара",
+      "отдых",
+      "животные"
+    ],
+    "vibe": "Чилл",
+    "emoji": "🍊",
+    "filename": "sauna.jpg",
+    "width": 1024,
+    "height": 768,
+    "size": 194246,
+    "durationMs": 0,
+    "fileUrl": "/picks/sauna.jpg",
+    "previewUrl": "/picks/sauna-preview.webp",
+    "mimeType": "image/jpeg",
+    "kind": "image"
   },
   {
     "id": "smile",
@@ -53,7 +120,9 @@
     "size": 1215862,
     "durationMs": 2000,
     "fileUrl": "/picks/smile.gif",
-    "previewUrl": "/picks/smile.webp"
+    "previewUrl": "/picks/smile.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "bunny",
@@ -72,7 +141,9 @@
     "size": 414438,
     "durationMs": 2000,
     "fileUrl": "/picks/bunny.gif",
-    "previewUrl": "/picks/bunny.webp"
+    "previewUrl": "/picks/bunny.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "night",
@@ -91,25 +162,30 @@
     "size": 253603,
     "durationMs": 3200,
     "fileUrl": "/picks/night.gif",
-    "previewUrl": "/picks/night.webp"
+    "previewUrl": "/picks/night.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
-    "id": "wow",
-    "title": "Вот это да!",
-    "description": "Слов нет. Одно большое WOW!",
+    "id": "plan",
+    "title": "План был отдыхать",
+    "description": "Краб за рабочим столом в окружении стопок бумаг. План был отдыхать.",
     "tags": [
-      "реакции",
-      "надписи"
+      "работа",
+      "отдых",
+      "дедлайн"
     ],
-    "vibe": "Шок",
-    "emoji": "🤯",
-    "filename": "wow.gif",
-    "width": 472,
-    "height": 340,
-    "size": 756000,
-    "durationMs": 2000,
-    "fileUrl": "/picks/wow.gif",
-    "previewUrl": "/picks/wow.webp"
+    "vibe": "Жиза",
+    "emoji": "🦀",
+    "filename": "plan.jpg",
+    "width": 1024,
+    "height": 1024,
+    "size": 333547,
+    "durationMs": 0,
+    "fileUrl": "/picks/plan.jpg",
+    "previewUrl": "/picks/plan-preview.webp",
+    "mimeType": "image/jpeg",
+    "kind": "meme"
   },
   {
     "id": "duck",
@@ -127,7 +203,71 @@
     "size": 1192167,
     "durationMs": 2000,
     "fileUrl": "/picks/duck.gif",
-    "previewUrl": "/picks/duck.webp"
+    "previewUrl": "/picks/duck.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
+  },
+  {
+    "id": "deadlines",
+    "title": "У нас дедлайн?!",
+    "description": "Пухлый хомяк в панике, над головой сверкают молнии.",
+    "tags": [
+      "реакции",
+      "дедлайн",
+      "паника"
+    ],
+    "vibe": "Шок",
+    "emoji": "😱",
+    "filename": "deadlines.png",
+    "width": 512,
+    "height": 512,
+    "size": 308037,
+    "durationMs": 0,
+    "fileUrl": "/picks/deadlines.png",
+    "previewUrl": "/picks/deadlines-preview.webp",
+    "mimeType": "image/png",
+    "kind": "sticker"
+  },
+  {
+    "id": "horizon",
+    "title": "Всё впереди",
+    "description": "В небе воздушный змей, облака и зелёный холм с ромашками.",
+    "tags": [
+      "лето",
+      "пейзажи",
+      "мечты"
+    ],
+    "vibe": "Чилл",
+    "emoji": "🪁",
+    "filename": "horizon.jpg",
+    "width": 819,
+    "height": 1024,
+    "size": 217856,
+    "durationMs": 0,
+    "fileUrl": "/picks/horizon.jpg",
+    "previewUrl": "/picks/horizon-preview.webp",
+    "mimeType": "image/jpeg",
+    "kind": "image"
+  },
+  {
+    "id": "wow",
+    "title": "Вот это да!",
+    "description": "Слов нет. Одно большое WOW!",
+    "tags": [
+      "реакции",
+      "надписи"
+    ],
+    "vibe": "Шок",
+    "emoji": "🤯",
+    "filename": "wow.gif",
+    "width": 472,
+    "height": 340,
+    "size": 756000,
+    "durationMs": 2000,
+    "fileUrl": "/picks/wow.gif",
+    "previewUrl": "/picks/wow.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "heart",
@@ -145,7 +285,9 @@
     "size": 1912359,
     "durationMs": 2000,
     "fileUrl": "/picks/heart.gif",
-    "previewUrl": "/picks/heart.webp"
+    "previewUrl": "/picks/heart.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "frog",
@@ -163,7 +305,9 @@
     "size": 473180,
     "durationMs": 2000,
     "fileUrl": "/picks/frog.gif",
-    "previewUrl": "/picks/frog.webp"
+    "previewUrl": "/picks/frog.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "ghost",
@@ -181,7 +325,9 @@
     "size": 1372501,
     "durationMs": 2000,
     "fileUrl": "/picks/ghost.gif",
-    "previewUrl": "/picks/ghost.webp"
+    "previewUrl": "/picks/ghost.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "garden",
@@ -200,7 +346,9 @@
     "size": 200637,
     "durationMs": 3200,
     "fileUrl": "/picks/garden.gif",
-    "previewUrl": "/picks/garden.webp"
+    "previewUrl": "/picks/garden.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "ok",
@@ -219,7 +367,9 @@
     "size": 442929,
     "durationMs": 2000,
     "fileUrl": "/picks/ok.gif",
-    "previewUrl": "/picks/ok.webp"
+    "previewUrl": "/picks/ok.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "sleep",
@@ -238,7 +388,9 @@
     "size": 139924,
     "durationMs": 3200,
     "fileUrl": "/picks/sleep.gif",
-    "previewUrl": "/picks/sleep.webp"
+    "previewUrl": "/picks/sleep.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "orbit",
@@ -256,7 +408,9 @@
     "size": 612683,
     "durationMs": 2000,
     "fileUrl": "/picks/orbit.gif",
-    "previewUrl": "/picks/orbit.webp"
+    "previewUrl": "/picks/orbit.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "tears",
@@ -274,7 +428,9 @@
     "size": 593549,
     "durationMs": 2000,
     "fileUrl": "/picks/tears.gif",
-    "previewUrl": "/picks/tears.webp"
+    "previewUrl": "/picks/tears.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   },
   {
     "id": "party",
@@ -292,6 +448,8 @@
     "size": 475706,
     "durationMs": 2000,
     "fileUrl": "/picks/party.gif",
-    "previewUrl": "/picks/party.webp"
+    "previewUrl": "/picks/party.webp",
+    "mimeType": "image/gif",
+    "kind": "gif"
   }
 ]

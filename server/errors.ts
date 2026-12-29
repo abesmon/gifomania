@@ -1,11 +1,11 @@
-import type { Gif } from '../shared/models.ts'
+import type { Reaction } from '../shared/models.ts'
 
 export class HttpError extends Error {
   statusCode: number
   code: string
-  existing?: Gif
+  existing?: Reaction
 
-  constructor(status: number, code: string, message: string, existing?: Gif) {
+  constructor(status: number, code: string, message: string, existing?: Reaction) {
     super(message)
     this.statusCode = status
     this.code = code
