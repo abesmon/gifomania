@@ -63,12 +63,17 @@ jobs:
   browser:
     name: Browser (${{ matrix.engine }})
     needs: web
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        engine: [chromium, webkit]
+        include:
+          - engine: chromium
+            runner: ubuntu-24.04
+          # Exercise the Apple drag pasteboard and native file hand-off on macOS.
+          - engine: webkit
+            runner: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,10 +87,19 @@ jobs:
         with:
           name: web-dist
           path: dist
-      - name: Install browser and media dependencies
+      - name: Install Chromium and FFmpeg
+        if: runner.os == 'Linux'
         run: |
-          node_modules/.bin/playwright-core install --with-deps ${{ matrix.engine }}
+          node_modules/.bin/playwright-core install --with-deps chromium
           sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install WebKit and FFmpeg
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+          node_modules/.bin/playwright-core install webkit
       - run: npm run test:e2e
         env:
           BROWSER: ${{ matrix.engine }}

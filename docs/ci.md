@@ -13,7 +13,7 @@
 | Проверка | Что выполняется |
 | --- | --- |
 | Web and API | Установка по lockfile, npm audit, TypeScript, Vite и тесты сервера с FFmpeg |
-| Browser | Пользовательские сценарии в Chromium и WebKit на собранном сайте |
+| Browser | Пользовательские сценарии в Chromium на Linux и WebKit на macOS на собранном сайте |
 | Docker | Сборка и запуск Compose на amd64 и arm64 с отдельным томом, проверка SQLite, закрытой регистрации, FFmpeg и статики |
 | Android and keyboard | Проверка Gradle Wrapper, lint, unit-тесты, сборка debug и release, вход и поиск на эмуляторе Android 14 с временным сервером |
 | Workflow lint | actionlint и ShellCheck |
