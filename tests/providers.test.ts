@@ -78,14 +78,17 @@ test('Commons handles busy searches, preserves licensing and imports the origina
         url: 'https://upload.wikimedia.org/night.gif', thumburl: 'https://thumb.wikimedia.org/night.gif',
         mime: 'image/gif', size: original.length, descriptionurl: 'https://commons.wikimedia.org/wiki/File:Night_sky.gif',
         width: 380, height: 296,
-        extmetadata: { Artist: { value: '<a>Artist</a>' }, LicenseShortName: { value: 'CC0' } },
+        extmetadata: {
+          Artist: { value: '<a>Artist &amp; Co. &quot;Night&quot; &amp;quot;</a>' },
+          LicenseShortName: { value: 'CC0' },
+        },
       }],
     }] } })
   })
   const page = (await client.request('GET', '/sources/commons/search?q=cat', 200)).json()
   assert.equal(searches, 2)
   const entry = page.items[0]
-  assert.equal(entry.source.author, 'Artist')
+  assert.equal(entry.source.author, 'Artist & Co. "Night" &quot;')
   assert.equal(entry.title, 'Night sky')
   const imported = (await client.request('POST', '/sources/commons/import', 201, { key: entry.key })).json()
   assert.deepEqual(imported.source, entry.source)

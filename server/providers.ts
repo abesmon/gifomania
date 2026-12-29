@@ -94,7 +94,8 @@ async function json(url: URL, token?: string): Promise<unknown> {
 }
 
 function plainText(html: string | undefined) {
-  return html?.replace(/<[^>]*>/g, ' ').replaceAll('&amp;', '&').replaceAll('&quot;', '"')
+  // Decode each source entity once, even when its text contains another entity.
+  return html?.replace(/<[^>]*>/g, ' ').replace(/&(?:amp|quot);/g, entity => entity === '&amp;' ? '&' : '"')
     .replace(/\s+/g, ' ').trim().slice(0, 250) || undefined
 }
 
@@ -152,7 +153,7 @@ function commons(maxBytes: number): Source {
           title: page.title.replace(/^File:/, '').replace(/\.(gif|jpe?g|png|webp|avif)$/i, '').replaceAll('_', ' '),
           width: info.width, height: info.height, mediaUrl: info.url, kind: media,
           previewUrl: info.thumburl, url: info.descriptionurl,
-          author: plainText(meta?.Artist?.value), license: plainText(meta?.LicenseShortName?.value),
+          author: meta?.Artist?.value, license: meta?.LicenseShortName?.value,
           licenseUrl: meta?.LicenseUrl?.value,
         })
       }
@@ -209,7 +210,12 @@ export function registerProviders(app: FastifyInstance, library: MediaLibrary, s
       }
       const key = randomUUID()
       if (tickets.size >= 4000) tickets.delete(tickets.keys().next().value!)
-      tickets.set(key, { userId, provider: provider.id, entry, source, expires: Date.now() + 30 * 60_000 })
+      // Keep only the import/preview fields, never the raw attribution markup.
+      const { title, kind, mediaUrl, previewUrl } = entry
+      tickets.set(key, {
+        userId, provider: provider.id, entry: { title, kind, mediaUrl, previewUrl },
+        source, expires: Date.now() + 30 * 60_000,
+      })
       items.push({
         key, title: entry.title, source, width: entry.width ?? 320, height: entry.height ?? 240,
         previewUrl: '/api/v1/sources/' + provider.id + '/preview/' + key,
