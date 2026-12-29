@@ -1,0 +1,19 @@
+// Standalone test target. No dependencies on the client or its data.
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+android {
+    namespace = 'io.github.abesmon.gifomania.receiver'
+    compileSdk = 36
+    defaultConfig {
+        minSdk = 28
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1'
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }

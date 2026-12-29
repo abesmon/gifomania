@@ -1,0 +1,6 @@
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="io.github.abesmon.gifomania.MainActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype android:label="Gifomania" android:imeSubtypeMode="keyboard"
+        android:imeSubtypeLocale="" android:isAsciiCapable="false" />
+</input-method>
