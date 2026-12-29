@@ -27,8 +27,11 @@ async function start(t: TestContext, mobile = false, open = false) {
   page.on('pageerror', error => errors.push(error.message))
   page.setDefaultTimeout(7000)
   t.after(async () => {
-    if (process.env.SCREENSHOTS) await screenshot(page, 'end-' + (mobile ? 'mobile' : 'desktop'))
-    await browser.close()
+    try {
+      if (process.env.SCREENSHOTS && !page.isClosed()) await screenshot(page, 'end-' + (mobile ? 'mobile' : 'desktop'))
+    } finally {
+      await browser.close()
+    }
     assert.deepEqual(errors, [])
   })
   const { app } = await fixture(t, {
@@ -210,7 +213,8 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
   await page.getByText('Перетащите файлы сюда').waitFor()
   await drop(page, 'public/picks/sunset.gif', 'sun.gif')
   await page.waitForSelector('.open-tile img[src^="blob:"]')
-  await page.evaluate(() => {
+  const capture = await page.evaluateHandle(() => {
+    const received = { url: '', link: '', files: '', download: '', nativeFiles: false, dropped: false }
     const receiver = document.createElement('div')
     receiver.id = 'test-receiver'
     receiver.style.cssText = 'position:fixed;right:70px;top:250px;width:220px;height:140px;background:#333'
@@ -218,17 +222,18 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
     receiver.addEventListener('dragover', e => e.preventDefault())
     receiver.addEventListener('drop', e => {
       e.preventDefault()
-      receiver.dataset.drop = 'yes'
-      receiver.dataset.href = e.dataTransfer!.getData('text/uri-list') || receiver.dataset.link || ''
+      received.dropped = true
+      received.url = e.dataTransfer!.getData('text/uri-list') || received.link
     })
     document.addEventListener('dragstart', e => {
-      receiver.dataset.drop = 'no'
-      receiver.dataset.href = ''
-      receiver.dataset.link = (e.target as HTMLElement).closest('a')?.href || ''
-      receiver.dataset.nativeFiles = String(e.dataTransfer!.types.includes('Files'))
-      receiver.dataset.files = Array.from(e.dataTransfer!.files).map(f => f.type).join(',')
-      receiver.dataset.download = e.dataTransfer!.getData('DownloadURL')
+      received.dropped = false
+      received.url = ''
+      received.link = (e.target as HTMLElement).closest('a')?.href || ''
+      received.nativeFiles = e.dataTransfer!.types.includes('Files')
+      received.files = Array.from(e.dataTransfer!.files).map(f => f.type).join(',')
+      received.download = e.dataTransfer!.getData('DownloadURL')
     })
+    return received
   })
   const receiver = page.locator('#test-receiver')
   const drag = async (paused = false, type = 'image/gif', name = 'sun.gif') => {
@@ -244,10 +249,11 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
       assert.deepEqual(info, { original: true, opacity: paused ? '0' : '1' })
     }
     await image.dragTo(receiver)
-    const { href, files, download, link, nativeFiles, drop } = await receiver.evaluate(el => ({ ...(el as HTMLElement).dataset }))
-    assert.equal(drop, 'yes')
+    const { url: href, files, download, link, nativeFiles, dropped } = await capture.jsonValue()
+    assert.equal(dropped, true)
+    assert.equal(new URL(href).origin, new URL(page.url()).origin)
     if (engine === 'webkit') {
-      assert.equal(nativeFiles, 'true')
+      assert.equal(nativeFiles, true)
       assert.equal(download, '')
       assert.equal(link, href)
       assert.equal(await page.locator('.open-tile a[href]').count(), 0)
@@ -293,7 +299,10 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
     await button(page, 'Выйти из аккаунта').click()
     await button(page, 'Войти').waitFor()
     assert.equal((await other.request.get(link)).status(), 404)
-  } finally { await other.close() }
+  } finally {
+    await capture.dispose()
+    await other.close()
+  }
 })
 
 test('sharing a paused GIF hands off the original file without a link', async t => {
@@ -335,10 +344,10 @@ if (engine === 'webkit') test('WebKit never drags a WebP placeholder or reimport
   const { promise, resolve } = Promise.withResolvers<void>()
   await page.route('**/original.gif', async route => { await promise; await route.continue() })
   const path = 'public/picks/garden.gif'
-  await drop(page, path, 'Лето.gif')
   const img = page.locator('.open-tile img').first()
-  await img.hover()
   try {
+    await drop(page, path, 'Лето.gif')
+    await img.hover()
     assert.equal(await img.evaluate(el => el.dispatchEvent(new DragEvent('dragstart', {
       dataTransfer: new DataTransfer(), bubbles: true, cancelable: true,
     }))), false)
