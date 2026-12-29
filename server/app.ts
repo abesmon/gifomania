@@ -5,6 +5,7 @@ import rateLimit from '@fastify/rate-limit'
 import serveStatic from '@fastify/static'
 import { ZodError } from 'zod'
 import { registerAuth } from './auth.ts'
+import { registerCollections } from './collections.ts'
 import type { Config } from './config.ts'
 import { openDatabase } from './database.ts'
 import { HttpError } from './errors.ts'
@@ -78,6 +79,7 @@ export async function buildApp(config: Config, logger = false) {
     await api.register(rateLimit, { global: false })
     registerAuth(api, db, config, sources.map(({ id, name }) => ({ id, name })))
     registerLibrary(api, library, config)
+    registerCollections(api, library.collections)
     registerUploads(api, library, config)
     registerTransfers(api, library, db)
     registerProviders(api, library, sources, config)

@@ -18,6 +18,8 @@ test('upgrading a populated v1 database keeps sessions, files, favorites and IDs
   const legacy = new DatabaseSync(join(dir, 'gifomania.sqlite'))
   try {
     legacy.exec(`
+      DROP TABLE collection_items;
+      DROP TABLE collections;
       DROP INDEX gifs_kind;
       ALTER TABLE gifs DROP COLUMN mime_type;
       ALTER TABLE gifs DROP COLUMN kind;

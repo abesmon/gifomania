@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertCircle, ChevronDown, Compass, Globe2, Heart, LoaderCircle, LogIn, Menu, Search, SearchX, Upload, X } from 'lucide-react'
-import type { Reaction, Session } from '../shared/models.ts'
+import { collectionColors, type Collection, type Reaction, type Session } from '../shared/models.ts'
 import { originalName, type MediaKind } from '../shared/media.ts'
 import { CategoryFilter } from './Categories.tsx'
+import { CollectionContents, CollectionEditor, Organize } from './Collections.tsx'
 import { api, ApiError, errorMessage } from './api.ts'
 import { AccountDialog, AuthDialog } from './Account.tsx'
 import { defaults, titles, useCatalog, useStats, type Filter, type View } from './catalog.ts'
@@ -12,7 +13,7 @@ import { Brand, GalleryHeading, Help, Sidebar, TagBrowser, Vibes } from './Navig
 import { DropPrompt, UploadDialog, UploadStatus, useDrop, useUploads } from './Upload.tsx'
 import { Dialog, SelectMenu, usePreference } from './ui.tsx'
 
-type Popup = 'auth' | 'help' | 'upload' | 'account' | 'keys' | 'tags' | 'menu' | null
+type Popup = 'auth' | 'help' | 'upload' | 'account' | 'keys' | 'tags' | 'menu' | 'newFolder' | 'editFolder' | 'contents' | null
 type Toast = { message: string; reaction?: Reaction; problem?: boolean }
 
 export function App() {
@@ -55,6 +56,9 @@ export function App() {
 function Workspace({ session, setSession }: { session: Session; setSession: (next: Session) => void }) {
   const user = session.user
   const [view, setView] = useState<View>(user ? 'mine' : 'picks')
+  const [selectedFolder, setSelectedFolder] = useState<Collection>()
+  const [uploadFolder, setUploadFolder] = useState<Collection>()
+  const [organizing, setOrganizing] = useState<Reaction>()
   const [revision, setRevision] = useState(0)
   const [filter, setFilter] = useState<Filter>(defaults)
   const [uploadKind, setUploadKind] = useState<MediaKind | ''>('')
@@ -72,16 +76,38 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
   const search = useRef<HTMLInputElement>(null)
   const files = useRef<HTMLInputElement>(null)
   const logoutVersion = useRef(0)
+  const libraryChannel = useRef<BroadcastChannel | null>(null)
   const online = view === 'online'
   const personal = view === 'mine' || view === 'favorites'
   const playing = motion === 'on'
-  const refresh = () => setRevision(r => r + 1)
-  const stats = useStats(user?.id, revision)
-  const catalog = useCatalog({ view, filter, submitted, provider, revision })
-  const tags = view === 'picks' ? catalog.pickTags : online ? [] : stats.data?.tags ?? []
-  const vibes = view === 'picks' ? catalog.pickVibes : stats.data?.vibes ?? []
+  const refresh = () => {
+    setRevision(r => r + 1)
+    libraryChannel.current?.postMessage('changed')
+  }
+  const stats = useStats(user?.id, revision, selectedFolder?.id)
+  const folders = stats.data?.collections ?? []
+  const folder = folders.find(f => f.id === selectedFolder?.id) ?? selectedFolder
+  const catalog = useCatalog({ view, collection: folder?.id, filter, submitted, provider, revision })
+  const tags = view === 'picks' ? catalog.pickTags : online ? [] : stats.tags
+  const vibes = view === 'picks' ? catalog.pickVibes : stats.vibes
   const changeFilter = (patch: Partial<Filter>) => setFilter(prev => ({ ...prev, ...patch }))
   const uploads = useUploads(session, refresh)
+  useEffect(() => {
+    if (!user || typeof BroadcastChannel === 'undefined') return
+    const events = new BroadcastChannel('gifomania-library-' + user.id)
+    libraryChannel.current = events
+    events.onmessage = () => setRevision(r => r + 1)
+    return () => { libraryChannel.current = null; events.close() }
+  }, [user?.id])
+  useEffect(() => {
+    if (!catalog.missingFolder) return
+    // Another tab or API client removed the open collection. Preserve an
+    // unsaved file description and only close dialogs tied to that folder.
+    setSelectedFolder(undefined)
+    setFilter(defaults)
+    setPopup(prev => prev === 'editFolder' || prev === 'contents' ? null : prev)
+    setToast({ message: 'Подборка удалена. Файлы остались в коллекции' })
+  }, [catalog.missingFolder])
   const submitSearch = () => {
     const q = filter.search.trim()
     if (q && submitted === q) catalog.retry()
@@ -89,9 +115,12 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
   }
   const clearSearch = () => { setSubmitted(''); changeFilter({ search: '' }); search.current?.focus() }
 
-  function select(next: View, kind: MediaKind | '' = '') {
+  function select(next: View, kind: MediaKind | '' = '', folder?: Collection) {
     setPopup(null)
     setDetail(undefined)
+    setSelectedFolder(folder)
+    setOrganizing(undefined)
+    setUploadFolder(undefined)
     setFilter({ ...defaults, kind })
     setSubmitted('')
     setView(next)
@@ -108,19 +137,23 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
   }
   const go = (next: View) => next === 'picks' ? select(next) : protect(() => select(next))
   const destination = popup === 'upload' ? uploadKind : personal ? filter.kind : ''
+  const targetFolder = popup === 'upload' ? uploadFolder : folder
   const showUpload = () => protect(() => {
     setUploadKind(destination)
+    setUploadFolder(folder)
     setPopup('upload')
   })
-  function acceptFiles(list: File[]) {
+  function acceptFiles(list: File[], folderId?: string) {
     if (!list.length) return
+    const target = folderId ? folders.find(f => f.id === folderId) : targetFolder
+    const kind = folderId ? '' : destination
     protect(() => {
-      select('mine', destination)
+      select('mine', kind, target)
       setToast(undefined)
-      uploads.enqueue(list, destination)
+      uploads.enqueue(list, kind, target)
     })
   }
-  const dragging = useDrop(!detail && (!popup || popup === 'upload'), acceptFiles)
+  const { dragging, folderTarget } = useDrop(!organizing && !detail && (!popup || popup === 'upload'), acceptFiles, collect)
   const showKeys = () => protect(() => setPopup('keys'))
   const chooseTag = (tag: string) => {
     setPopup(null)
@@ -174,9 +207,42 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
   }
   const updated = (reaction: Reaction) => {
     uploads.update(reaction)
+    setDetail(prev => prev && isOwn(prev) && prev.id === reaction.id ? reaction : prev)
     setToast(prev => prev?.reaction?.id === reaction.id ? { ...prev, reaction } : prev)
     setImports(prev => Object.fromEntries(Object.entries(prev).map(([key, value]) => [key, value.id === reaction.id ? reaction : value])))
     refresh()
+  }
+  async function collect(id: string, folderId: string) {
+    const target = folders.find(f => f.id === folderId)
+    const card = catalog.items.find(item => keyOf(item) === id)
+    if (!user || !target || !card || isRemote(card)) return
+    const version = logoutVersion.current
+    try {
+      let item: Reaction
+      let created = false
+      if (isOwn(card)) item = card
+      else {
+        try {
+          item = await api.addPick(id, target.id)
+          created = true
+        } catch (e) {
+          if (!(e instanceof ApiError && e.existing)) throw e
+          item = e.existing
+        }
+      }
+      if (version !== logoutVersion.current) return
+      const included = item.collectionIds.includes(target.id)
+      if (!created) await api.changeItems(target.id, { add: [item.id] })
+      if (version !== logoutVersion.current) return
+      const reaction = included ? item : { ...item, collectionIds: [...item.collectionIds, target.id] }
+      if (!isOwn(card)) setImports(prev => ({ ...prev, [id]: reaction }))
+      updated(reaction)
+      setToast({ message: (!created && included ? 'Уже есть в «' : 'Добавлено в «') + target.name + '»' })
+    } catch (e) {
+      if (version !== logoutVersion.current) return
+      refresh()
+      setToast({ problem: true, message: errorMessage(e) })
+    }
   }
   async function heart(reaction: Reaction) {
     try { updated(await api.save(reaction.id, { favorite: !reaction.favorite })) }
@@ -196,10 +262,10 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
     return () => clearTimeout(timer)
   }, [toast])
   useEffect(() => {
-    document.title = titles[view] + ' · Gifomania'
-  }, [view])
+    document.title = (folder?.name ?? titles[view]) + ' · Gifomania'
+  }, [view, folder?.name])
   useEffect(() => {
-    if (popup || detail) return
+    if (popup || detail || organizing) return
     const shortcut = (event: KeyboardEvent) => {
       if (event.key === '/' && event.target !== search.current && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault()
@@ -210,11 +276,12 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [popup, detail])
+  }, [popup, detail, organizing])
 
   const sideProps = {
     view, stats: user ? stats.data : undefined, go, online: !!session.providers.length, tags, tag: filter.tag,
     filter: chooseTag, openKeys: showKeys, openHelp: () => setPopup('help'), allTags: () => setPopup('tags'),
+    folder, folderTarget, openFolder: (item: Collection) => select('mine', '', item), newFolder: () => setPopup('newFolder'),
   }
   const close = () => { setPopup(null); setAuthNext(undefined) }
   const empty = !catalog.loading && !catalog.error && !catalog.items.length
@@ -252,6 +319,7 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
       </header>
 
       <GalleryHeading view={view} total={catalog.total} sort={filter.sort} changeSort={sort => changeFilter({ sort })}
+        folder={folder} editFolder={() => setPopup('editFolder')} chooseContents={() => setPopup('contents')}
         playing={playing} toggle={() => setMotion(playing ? 'off' : 'on')} compact={scale === 'compact'}
         resize={v => setScale(v ? 'compact' : 'regular')} tag={filter.tag} clearTag={() => changeFilter({ tag: '' })} />
       {online ? <div className="source-controls">
@@ -269,7 +337,7 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
       {personal && stats.error && <p role="alert" className="error-line">{stats.error}</p>}
       {catalog.items.length > 0 && <Masonry items={catalog.items} compact={scale === 'compact'}
         render={item => <Tile item={item} playing={online || playing} added={!!imports[keyOf(item)]} onOpen={() => setDetail(item)}
-          onAdd={() => add(item)} onHeart={heart} onShareError={message => setToast({ message, problem: true })} />} />}
+          onAdd={() => add(item)} onHeart={heart} onOrganize={setOrganizing} onShareError={message => setToast({ message, problem: true })} />} />}
       {catalog.loading && <div className="loading" role="status"><LoaderCircle className="spin" size={24} />Загружаю…</div>}
       {catalog.error && <div className="empty">
         <AlertCircle /><h2>{catalog.error}</h2><button className="button" onClick={catalog.retry}>Попробовать снова</button>
@@ -283,8 +351,9 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
         <Heart /><h2>Здесь будет избранное</h2><p>Нажмите на сердечко в углу карточки, чтобы добавить её сюда.</p>
         <button className="button" onClick={() => go('mine')}>К коллекции</button>
       </div> : <div className="empty-library">
-        <DropPrompt limits={session} kind={destination} choose={() => files.current?.click()} />
-        <button className="text-button" onClick={() => go('picks')}><Compass size={18} />Посмотреть подборку</button>
+        <DropPrompt limits={session} folder={folder} kind={destination} choose={() => files.current?.click()} />
+        {folder ? <button className="text-button" onClick={() => setPopup('contents')}>Выбрать из моей коллекции</button> :
+          <button className="text-button" onClick={() => go('picks')}><Compass size={18} />Посмотреть готовые реакции</button>}
       </div>)}
       {!catalog.loading && !catalog.error && catalog.more && <div className="more"><button className="button" onClick={catalog.more}>Показать ещё</button></div>}
     </main>
@@ -293,13 +362,28 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
     {popup === 'help' && <Help close={close} openKeys={showKeys} />}
     {popup === 'auth' && <AuthDialog session={session} done={signedIn} close={close} />}
     {popup === 'upload' && <UploadDialog limits={session} close={close} choose={() => files.current?.click()}
+      folders={folders} folder={uploadFolder} changeFolder={setUploadFolder}
       kind={uploadKind} changeKind={setUploadKind} />}
+    {(popup === 'newFolder' || popup === 'editFolder') && <CollectionEditor close={close}
+      folder={popup === 'editFolder' ? folder : undefined} initialColor={collectionColors[folders.length % collectionColors.length]!}
+      saved={next => {
+        if (popup === 'newFolder') select('mine', '', next)
+        else { setSelectedFolder(next); close() }
+        refresh()
+      }}
+      removed={() => { select('mine'); refresh(); setToast({ message: 'Подборка удалена. Файлы сохранены' }) }} />}
+    {popup === 'contents' && folder && <CollectionContents folder={folder} close={close}
+      saved={next => { select('mine', '', next); refresh(); setToast({ message: 'Подборка обновлена' }) }} />}
     {(popup === 'account' || popup === 'keys') && <AccountDialog session={session} stats={stats.data} logout={logout} keys={popup === 'keys'}
       links={links === 'on'} changeLinks={enabled => setLinks(enabled ? 'on' : 'off')} close={close} />}
     {detail && <Details key={keyOf(detail)} item={detail} active={playing || online} stats={stats.data} close={() => setDetail(undefined)}
+      organize={setOrganizing}
       saved={reaction => { updated(reaction); setDetail(undefined); setToast({ message: 'Изменения сохранены' }) }}
       removed={() => { if (isOwn(detail)) remove(detail.id) }} added={!!imports[keyOf(detail)]} add={() => add(detail)} />}
-    {dragging && <div className="drop-overlay"><DropPrompt limits={session} kind={destination} /></div>}
+    {organizing && <Organize item={organizing} folders={folders} close={() => setOrganizing(undefined)} updated={updated} />}
+    {dragging && <div className={'drop-overlay' + (folders.length && !popup ? ' with-folders' : '')}>
+      <DropPrompt limits={session} kind={destination} folder={folders.find(f => f.id === folderTarget) ?? targetFolder} />
+    </div>}
     <div className="notifications">
       {importing && <div className="toast"><LoaderCircle size={19} className="spin" />Добавляю в коллекцию…</div>}
       {toast && <div role="status" className="toast">

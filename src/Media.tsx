@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
-import { Check, Download, Heart, ImageOff, Pause, Play, Plus, Share2 } from 'lucide-react'
+import { Check, Download, FolderPlus, Heart, ImageOff, Pause, Play, Plus, Share2 } from 'lucide-react'
 import type { Reaction, Media, Pick, SearchResult } from '../shared/models.ts'
 import { extensions, formatName, originalName, type ImageMime } from '../shared/media.ts'
 import { duration } from './ui.tsx'
@@ -170,16 +170,18 @@ type TileProps = {
   onOpen: () => void
   onAdd: () => void
   onHeart: (item: Reaction) => void
+  onOrganize: (item: Reaction) => void
   onShareError: (message: string) => void
 }
 
-export function Tile({ item, playing, added, onOpen, onAdd, onHeart, onShareError }: TileProps) {
+export function Tile({ item, playing, added, onOpen, onAdd, onHeart, onOrganize, onShareError }: TileProps) {
   const own = isOwn(item)
   const remote = isRemote(item)
   const favorite = own && item.favorite
   const label = favorite ? 'Убрать из избранного' : 'В избранное'
   const saveLabel = added ? 'Открыть в коллекции' : 'Добавить в коллекцию'
-  return <article className="tile" data-kind={remote ? undefined : item.kind} style={{ aspectRatio: ratio(item) }}>
+  return <article className="tile" data-kind={remote ? undefined : item.kind}
+    data-card-id={remote ? undefined : item.id} style={{ aspectRatio: ratio(item) }}>
     <button type="button" className="open-tile" aria-label={item.title} onClick={onOpen}>
       <MediaImage item={item} playing={playing} />
     </button>
@@ -191,6 +193,8 @@ export function Tile({ item, playing, added, onOpen, onAdd, onHeart, onShareErro
         <Heart size={17} fill={favorite ? 'currentColor' : 'none'} />
       </button> : <button className={'card-action' + (added ? ' added' : '')} aria-label={saveLabel} title={saveLabel}
         onClick={onAdd}>{added ? <Check size={19} /> : <Plus size={20} />}</button>}
+      {own && <button className="card-action organize-file" type="button" aria-label="В подборки" title="В подборки"
+        onClick={() => onOrganize(item)}><FolderPlus size={18} /></button>}
       {!remote && <DownloadLink item={item} />}
       {!remote && nativeDrag && <ShareButton compact item={item} error={onShareError} />}
     </div>

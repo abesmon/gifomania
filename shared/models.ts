@@ -18,6 +18,17 @@ export type Processing = {
   percent: number | null
 }
 
+export const collectionColors = ['violet', 'blue', 'mint', 'yellow', 'orange', 'pink'] as const
+export type CollectionColor = typeof collectionColors[number]
+export type Collection = {
+  id: string
+  name: string
+  color: CollectionColor
+  count: number
+  createdAt: string
+}
+export type MembershipChanges = { add?: string[]; remove?: string[] }
+
 export type Metadata = {
   kind: MediaKind
   title: string
@@ -49,6 +60,7 @@ export type Media = {
 }
 
 export type Reaction = Media & Metadata & {
+  collectionIds: string[]
   source: Attribution | null
   stickerFile: { filename: string; size: number; url: string } | null
   createdAt: string
@@ -74,6 +86,7 @@ export type Library = {
   bytes: number
   tags: Facet[]
   vibes: Facet[]
+  collections: Collection[]
 }
 export type SortOrder = 'newest' | 'oldest' | 'title' | 'largest'
 export type ApiToken = { id: string; name: string; createdAt: string; lastUsedAt: string | null }

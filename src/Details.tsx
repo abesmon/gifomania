@@ -1,5 +1,5 @@
 import { useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
-import { Check, ChevronDown, Download, Heart, Plus, Smile, Trash2, X } from 'lucide-react'
+import { Check, ChevronDown, Download, FolderPlus, Heart, Plus, Smile, Trash2, X } from 'lucide-react'
 import type { Reaction, Library, Metadata } from '../shared/models.ts'
 import { formatName } from '../shared/media.ts'
 import { normalize } from '../shared/search.ts'
@@ -22,8 +22,9 @@ function splitTags(parts: string[]) {
 const emojis = ['😂', '🤣', '😭', '🥹', '😍', '❤️', '🥰', '🥳', '🤩', '😎', '🔥', '🫶',
   '✨', '💀', '👀', '🫠', '💜', '🤯', '😬', '🙃', '😴', '🤝', '👏', '👍', '🤔', '😱', '😡', '😻', '☕', '🚀']
 
-function Editor({ item, stats, saved, removed, close, ref }: {
+function Editor({ item, stats, saved, removed, close, ref, organize }: {
   item: Reaction; stats?: Library; saved: (item: Reaction) => void; removed: () => void
+  organize: (item: Reaction) => void
   close: () => void; ref: Ref<() => void>
 }) {
   const [fields, setFields] = useState<Metadata>({
@@ -76,7 +77,7 @@ function Editor({ item, stats, saved, removed, close, ref }: {
   </div>
   if (confirm === 'delete') return <div className="stack delete-confirm">
     <h2>Удалить из коллекции?</h2>
-    <p>Файл «{item.title}» и его описание будут удалены. Вернуть их не получится.</p>
+    <p>Файл «{item.title}» и его описание будут удалены из коллекции и всех подборок. Вернуть их не получится.</p>
     <ErrorLine text={error} />
     <div className="actions">
       <button className="button destructive" disabled={busy} onClick={remove}>Удалить</button>
@@ -84,8 +85,14 @@ function Editor({ item, stats, saved, removed, close, ref }: {
     </div>
   </div>
   const heartLabel = fields.favorite ? 'Убрать из избранного' : 'В избранное'
+  const folderCount = stats?.collections.filter(folder => item.collectionIds.includes(folder.id)).length ?? item.collectionIds.length
   return <form className="editor stack" onSubmit={save}>
-    <h2>О файле</h2>
+    <div className="editor-title">
+      <h2>О файле</h2>
+      <button type="button" className="text-button" onClick={() => organize(item)} aria-label="В подборки">
+        <FolderPlus size={17} />Подборки{folderCount > 0 && ' · ' + folderCount}
+      </button>
+    </div>
     <CategoryPicker value={fields.kind} choose={kind => { if (kind) update({ kind }) }} />
     <div className="title-field">
       <label className="field">Название
@@ -158,7 +165,8 @@ function Editor({ item, stats, saved, removed, close, ref }: {
   </form>
 }
 
-export function Details({ item, stats, active, close, saved, removed, add, added }: {
+export function Details({ item, stats, active, close, saved, removed, add, added, organize }: {
+  organize: (item: Reaction) => void
   item: Card; stats?: Library; active: boolean; close: () => void; saved: (item: Reaction) => void
   removed: () => void; add: () => void; added: boolean
 }) {
@@ -182,7 +190,7 @@ export function Details({ item, stats, active, close, saved, removed, add, added
       <ErrorLine text={error} />
     </div>
     <div className="detail-info">
-      {isOwn(item) ? <Editor item={item} stats={stats} saved={saved} removed={removed} ref={closeEditor} close={close} /> : <div className="stack pick-info">
+      {isOwn(item) ? <Editor item={item} stats={stats} saved={saved} removed={removed} ref={closeEditor} close={close} organize={organize} /> : <div className="stack pick-info">
         <h2>{item.title}</h2>
         {isRemote(item) ? <Credit source={item.source} /> : <>
           <p className="muted">{item.description}</p>

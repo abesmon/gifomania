@@ -1,5 +1,5 @@
 import type { MediaKind } from '../shared/media.ts'
-import type { ApiToken, ErrorResponse, Reaction, Library, Metadata, Page, Pick, Processing, SearchPage, Session } from '../shared/models.ts'
+import type { ApiToken, Collection, CollectionColor, ErrorResponse, MembershipChanges, Reaction, Library, Metadata, Page, Pick, Processing, SearchPage, Session } from '../shared/models.ts'
 
 export class ApiError extends Error {
   code: string
@@ -38,7 +38,7 @@ export const isStickerSource = (file: File) => /\.(tgs|webm)$/i.test(file.name) 
 
 // XHR reports bytes sent. Once the body is transferred the POST stays open
 // until processing is done. Only slow requests need a separate progress check.
-async function upload(file: File, onProgress: (progress: UploadProgress) => void, signal: AbortSignal, kind?: MediaKind) {
+async function upload(file: File, onProgress: (progress: UploadProgress) => void, signal: AbortSignal, kind?: MediaKind, collection?: string) {
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
   const xhr = new XMLHttpRequest()
   const stop = new AbortController()
@@ -55,7 +55,7 @@ async function upload(file: File, onProgress: (progress: UploadProgress) => void
     return await new Promise<Reaction>((resolve, reject) => {
       signal.throwIfAborted()
       const data = new FormData()
-      if (kind) data.append('metadata', JSON.stringify({ kind }))
+      if (kind || collection) data.append('metadata', JSON.stringify({ kind, collectionIds: collection ? [collection] : undefined }))
       data.append('file', file)
       xhr.upload.onprogress = event => {
         const percent = event.lengthComputable && event.total ? Math.floor(100 * event.loaded / event.total) : null
@@ -94,7 +94,16 @@ export const api = {
   tokens: () => request<ApiToken[]>('/tokens'),
   createToken: (name: string) => request<ApiToken & { token: string }>('/tokens', 'POST', { name }),
   revokeToken: (id: string) => request<void>('/tokens/' + id, 'DELETE'),
-  stats: (signal: AbortSignal) => request<Library>('/library', 'GET', undefined, signal),
+  stats: (signal: AbortSignal, facetsFor?: string) =>
+    request<Library>('/library' + (facetsFor ? '?facetsFor=' + facetsFor : ''), 'GET', undefined, signal),
+  createCollection: (name: string, color: CollectionColor, itemIds?: string[]) =>
+    request<Collection>('/collections', 'POST', { name, color, itemIds }),
+  updateCollection: (id: string, name: string, color: CollectionColor) =>
+    request<Collection>('/collections/' + id, 'PATCH', { name, color }),
+  deleteCollection: (id: string) => request<void>('/collections/' + id, 'DELETE'),
+  changeItems: (id: string, changes: MembershipChanges, signal?: AbortSignal) =>
+    request<Collection>('/collections/' + id + '/items', 'PATCH', changes, signal),
+  get: (id: string, signal?: AbortSignal) => request<Reaction>('/gifs/' + id, 'GET', undefined, signal),
   list: (query: URLSearchParams, signal: AbortSignal) => request<Page<Reaction>>('/gifs?' + query, 'GET', undefined, signal),
   upload,
   save: (id: string, data: Partial<Metadata>) => request<Reaction>('/gifs/' + id, 'PATCH', data),
@@ -105,7 +114,8 @@ export const api = {
     if (!res.ok) throw new Error('picks')
     return res.json()
   },
-  addPick: (id: string) => request<Reaction>('/picks/' + id, 'POST'),
+  addPick: (id: string, folderId?: string) =>
+    request<Reaction>('/picks/' + id, 'POST', folderId ? { collectionIds: [folderId] } : undefined),
   search: (provider: string, q: string, offset: number, signal: AbortSignal, pictures: boolean) => {
     const params = new URLSearchParams({ q, offset: String(offset) })
     if (pictures) params.set('media', 'image')

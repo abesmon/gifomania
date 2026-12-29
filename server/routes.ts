@@ -9,7 +9,7 @@ import type { Pick } from '../shared/models.ts'
 import { findSession, requireUser, sessionHash } from './auth.ts'
 import type { Config } from './config.ts'
 import { HttpError, notFound } from './errors.ts'
-import { listSchema, metadataSchema, type MediaLibrary } from './library.ts'
+import { importSchema, listSchema, metadataSchema, type MediaLibrary } from './library.ts'
 
 type ById = { Params: { id: string } }
 
@@ -20,7 +20,8 @@ function disposition(name: string, download: boolean) {
 }
 
 export function registerLibrary(app: FastifyInstance, library: MediaLibrary, config: Config) {
-  app.get('/library', async request => library.stats(requireUser(request).id))
+  const statsQuery = z.object({ facetsFor: z.uuid().optional() })
+  app.get('/library', async request => library.stats(requireUser(request).id, statsQuery.parse(request.query).facetsFor))
   app.get('/gifs', async request => library.list(requireUser(request).id, listSchema.parse(request.query)))
   app.get<ById>('/gifs/:id', async request => library.find(requireUser(request).id, request.params.id))
 
@@ -61,12 +62,14 @@ export function registerLibrary(app: FastifyInstance, library: MediaLibrary, con
 
   app.post<ById>('/picks/:id', async (request, reply) => {
     const user = requireUser(request)
+    const destination = importSchema.parse(request.body ?? {})
     const picks: Pick[] = JSON.parse(await readFile(join(config.picksDir, 'index.json'), 'utf8'))
     const pick = picks.find(item => item.id === request.params.id)
     if (!pick) throw notFound()
     const { title, description, tags, vibe, emoji, filename, kind } = pick
     const data = await readFile(join(config.picksDir, filename))
-    const item = await library.add(user.id, data, filename, { title, description, tags, vibe, emoji, kind }, { source: { name: 'Gifomania' } })
+    const item = await library.add(user.id, data, filename, { title, description, tags, vibe, emoji, kind, ...destination },
+      { source: { name: 'Gifomania' } })
     return reply.code(201).send(item)
   })
 }

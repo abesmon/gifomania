@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { MediaKind } from '../shared/media.ts'
 import type { Facet, Library, Pick, SortOrder } from '../shared/models.ts'
 import { searchable, terms } from '../shared/search.ts'
-import { api, errorMessage } from './api.ts'
+import { api, ApiError, errorMessage } from './api.ts'
 import { keyOf, type Card } from './Media.tsx'
 
 export type View = 'picks' | 'mine' | 'favorites' | 'online'
-export const titles = { picks: 'Подборка', mine: 'Моя коллекция', favorites: 'Избранное', online: 'Поиск в сети' }
+export const titles = { picks: 'Готовые реакции', mine: 'Моя коллекция', favorites: 'Избранное', online: 'Поиск в сети' }
 export type Filter = { search: string; tag: string; vibe: string; kind: MediaKind | ''; sort: SortOrder }
 export const defaults: Filter = { search: '', tag: '', vibe: '', kind: '', sort: 'newest' }
 
@@ -16,23 +16,25 @@ function facets(values: string[]): Facet[] {
   return Array.from(counts, ([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count)
 }
 
-export function useStats(userId: string | undefined, revision: number) {
-  const [data, setData] = useState<Library>()
+export function useStats(userId: string | undefined, revision: number, folderId?: string) {
+  const [data, setData] = useState<Library & { folderId?: string }>()
   const [error, setError] = useState('')
   useEffect(() => {
     if (!userId) { setData(undefined); return }
     const controller = new AbortController()
     setError('')
-    api.stats(controller.signal).then(result => {
-      if (!controller.signal.aborted) setData(result)
+    api.stats(controller.signal, folderId).then(result => {
+      if (!controller.signal.aborted) setData({ ...result, folderId })
     }).catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)) })
     return () => controller.abort()
-  }, [userId, revision])
-  return { data, error }
+  }, [userId, revision, folderId])
+  return { data, error, tags: data?.folderId === folderId ? data?.tags ?? [] : [],
+    vibes: data?.folderId === folderId ? data?.vibes ?? [] : [] }
 }
 
 type Options = {
   view: View
+  collection?: string
   filter: Filter
   provider: string
   submitted: string
@@ -45,16 +47,17 @@ type Results = {
   total?: number
   next: number | null
   error?: string
+  missingFolder?: boolean
 }
 
-export function useCatalog({ view, filter, provider, submitted, revision }: Options) {
+export function useCatalog({ view, collection, filter, provider, submitted, revision }: Options) {
   const [picks, setPicks] = useState<Pick[]>([])
   const [results, setResults] = useState<Results>()
   const [loading, setLoading] = useState(true)
   const active = useRef<AbortController | null>(null)
   const remote = view === 'online'
   const { search, tag, vibe, kind, sort } = filter
-  const query = JSON.stringify([view, remote ? submitted : search, tag, vibe, kind, sort, provider])
+  const query = JSON.stringify([view, collection, remote ? submitted : search, tag, vibe, kind, sort, provider])
   const visible = results?.query === query ? results : undefined
   const localRevision = remote || view === 'picks' ? 0 : revision
 
@@ -85,6 +88,7 @@ export function useCatalog({ view, filter, provider, submitted, revision }: Opti
         }
       } else {
         const params = new URLSearchParams({ q: search, sort })
+        if (collection) params.set('collection', collection)
         if (kind) params.set('kind', kind)
         if (tag) params.set('tag', tag)
         if (vibe) params.set('vibe', vibe)
@@ -109,7 +113,10 @@ export function useCatalog({ view, filter, provider, submitted, revision }: Opti
       }
       if (!signal.aborted) setResults({ items, total, query, next })
     } catch (e) {
-      if (!signal.aborted) setResults({ ...(visible ?? { items: [], next: null, query }), error: errorMessage(e) })
+      if (!signal.aborted) setResults({
+        ...(visible ?? { items: [], next: null, query }), error: errorMessage(e),
+        missingFolder: e instanceof ApiError && e.code === 'collection_not_found',
+      })
     } finally {
       if (!signal.aborted) setLoading(false)
     }
@@ -123,7 +130,7 @@ export function useCatalog({ view, filter, provider, submitted, revision }: Opti
 
   return {
     items: visible?.items ?? [], loading: loading || !visible, total: visible?.total, error: visible?.error,
-    retry: () => load(),
+    retry: () => load(), missingFolder: visible?.missingFolder,
     more: visible?.next != null ? () => load(true) : null,
     pickTags: facets(picks.flatMap(p => p.tags)), pickVibes: facets(picks.map(p => p.vibe)),
   }

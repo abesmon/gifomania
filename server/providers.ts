@@ -8,7 +8,7 @@ import { requireUser } from './auth.ts'
 import type { Config, ProviderConfig } from './config.ts'
 import { HttpError, notFound } from './errors.ts'
 import { imageType } from './images.ts'
-import { tooLarge, type MediaLibrary } from './library.ts'
+import { importSchema, tooLarge, type MediaLibrary } from './library.ts'
 
 const pageSize = 12
 const commonsName = 'Wikimedia Commons'
@@ -228,13 +228,14 @@ export function registerProviders(app: FastifyInstance, library: MediaLibrary, s
     return reply.type(type).send(data)
   })
 
+  const importRequest = importSchema.extend({ key: z.uuid() })
   app.post<BySource>('/sources/:provider/import', limited, async (request, reply) => {
     const { id } = requireUser(request)
-    const { key } = z.object({ key: z.uuid() }).strict().parse(request.body)
+    const { key, ...destination } = importRequest.parse(request.body)
     const { entry, source } = getTicket(id, request.params.provider, key)
     const data = await download(entry.mediaUrl, config.maxBytes)
     const title = entry.title.slice(0, 120).toWellFormed()
-    const item = await library.add(id, data, title, entry.kind ? { title, kind: entry.kind } : { title }, { source })
+    const item = await library.add(id, data, title, { title, ...destination, ...(entry.kind && { kind: entry.kind }) }, { source })
     return reply.code(201).send(item)
   })
 }

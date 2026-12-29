@@ -6,7 +6,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import { extensions, kinds, originalName, type ImageMime } from '../shared/media.ts'
 import { normalize, searchable, terms } from '../shared/search.ts'
-import type { Attribution, Facet, Reaction, Library, Metadata, Page } from '../shared/models.ts'
+import type { Attribution, Facet, Reaction, Library, Page } from '../shared/models.ts'
+import { createCollections } from './collections.ts'
+import { transaction } from './database.ts'
 import type { Config } from './config.ts'
 import { HttpError, notFound } from './errors.ts'
 import { analyze } from './images.ts'
@@ -14,6 +16,7 @@ import { analyze } from './images.ts'
 const tag = z.string().trim().transform(s => s.replace(/^#+/, '').trim())
   .pipe(z.string().min(1).max(40).regex(/^[^,\n]+$/))
 export const metadataSchema = z.object({
+  collectionIds: z.uuid().array().max(200).transform(values => [...new Set(values)]),
   kind: z.enum(kinds),
   title: z.string().trim().min(1).max(120),
   description: z.string().trim().max(2000),
@@ -31,7 +34,10 @@ export const metadataSchema = z.object({
   favorite: z.boolean(),
 }).partial().strict()
 
+export const importSchema = metadataSchema.pick({ collectionIds: true })
+
 export const listSchema = z.object({
+  collection: z.uuid().optional(),
   kind: z.enum(kinds).optional(),
   q: z.string().trim().max(200).default(''),
   tag: z.string().trim().max(40).optional(),
@@ -48,9 +54,10 @@ const orders = {
   title: 'norm(title), rowid DESC',
   largest: 'size DESC, rowid DESC',
 }
-type Row = Omit<Reaction, 'tags' | 'source' | 'stickerFile' | 'favorite' | 'fileUrl' | 'previewUrl'> &
-  { tags: string; source: string | null; favorite: number; stickerFilename: string | null; stickerSize: number }
+type Row = Omit<Reaction, 'tags' | 'source' | 'stickerFile' | 'favorite' | 'fileUrl' | 'previewUrl' | 'collectionIds'> &
+  { tags: string; source: string | null; favorite: number; stickerFilename: string | null; stickerSize: number; collectionIds: string }
 const columns = `id, filename, size, width, height, duration_ms durationMs,
+  (SELECT json_group_array(collection_id) FROM collection_items WHERE gif_id = gifs.id) collectionIds,
   sticker_filename stickerFilename, sticker_size stickerSize,
   mime_type mimeType, kind, title, description, tags, vibe, emoji, favorite, source, created_at createdAt, updated_at updatedAt`
 
@@ -58,6 +65,7 @@ function asReaction({ stickerFilename, stickerSize, ...row }: Row): Reaction {
   const url = '/api/v1/gifs/' + row.id
   return {
     ...row,
+    collectionIds: JSON.parse(row.collectionIds),
     favorite: !!row.favorite,
     tags: JSON.parse(row.tags),
     source: row.source && JSON.parse(row.source),
@@ -78,6 +86,7 @@ export function tooLarge() {
 }
 
 export function createLibrary(db: DatabaseSync, config: Config) {
+  const collections = createCollections(db)
   const folder = join(config.dataDir, 'files')
   mkdirSync(folder, { recursive: true, mode: 0o700 })
   // Keep legacy files in place. A WebP original must never share its preview path.
@@ -99,6 +108,11 @@ export function createLibrary(db: DatabaseSync, config: Config) {
   function list(userId: string, query: z.infer<typeof listSchema>): Page<Reaction> {
     const clauses = ['user_id = ?']
     const params: (string | number)[] = [userId]
+    if (query.collection) {
+      collections.find(userId, query.collection)
+      clauses.push('id IN (SELECT gif_id FROM collection_items WHERE collection_id = ?)')
+      params.push(query.collection)
+    }
     if (query.kind) {
       clauses.push('kind = ?')
       params.push(query.kind)
@@ -127,23 +141,27 @@ export function createLibrary(db: DatabaseSync, config: Config) {
     return { items: rows.map(asReaction), offset, limit, total }
   }
 
-  function stats(userId: string): Library {
+  function stats(userId: string, facetsFor?: string): Library {
+    // Sidebar totals stay global. Only offer tags and vibes that can match in the open folder.
+    if (facetsFor) collections.find(userId, facetsFor)
+    const scope = facetsFor ? ' AND g.id IN (SELECT gif_id FROM collection_items WHERE collection_id = ?)' : ''
+    const params = facetsFor ? [userId, facetsFor] : [userId]
     const row = db.prepare(`
       SELECT COUNT(*) total, COALESCE(SUM(favorite),0) favorites, COALESCE(SUM(size+sticker_size),0) bytes
       FROM gifs WHERE user_id = ?
     `).get(userId) as Pick<Library, 'total' | 'favorites' | 'bytes'>
     const tags = db.prepare(`
       SELECT min(t.value) name, COUNT(*) count FROM gifs g, json_each(g.tags) t
-      WHERE g.user_id = ? GROUP BY norm(t.value) ORDER BY count DESC, norm(name)
-    `).all(userId) as Facet[]
+      WHERE g.user_id = ?${scope} GROUP BY norm(t.value) ORDER BY count DESC, norm(name)
+    `).all(...params) as Facet[]
     const vibes = db.prepare(`
-      SELECT min(vibe) name, COUNT(*) count FROM gifs
-      WHERE user_id = ? AND vibe != '' GROUP BY norm(vibe) ORDER BY count DESC, norm(name)
-    `).all(userId) as Facet[]
-    return { ...row, tags, vibes }
+      SELECT min(vibe) name, COUNT(*) count FROM gifs g
+      WHERE g.user_id = ? AND vibe != ''${scope} GROUP BY norm(vibe) ORDER BY count DESC, norm(name)
+    `).all(...params) as Facet[]
+    return { ...row, tags, vibes, collections: collections.list(userId) }
   }
 
-  async function add(userId: string, data: Buffer, name: string, meta: Partial<Metadata>,
+  async function add(userId: string, data: Buffer, name: string, meta: z.infer<typeof metadataSchema>,
     options: { source?: Attribution; sticker?: { data: Buffer; extension: 'tgs' | 'webm' } } = {}) {
     const { source, sticker } = options
     if (data.length > config.maxBytes) throw tooLarge()
@@ -167,15 +185,18 @@ export function createLibrary(db: DatabaseSync, config: Config) {
       await writeFile(files.original, data, { flag: 'wx', mode: 0o600 })
       await writeFile(files.preview, preview, { flag: 'wx', mode: 0o600 })
       if (sticker) await writeFile(files.sticker, sticker.data, { flag: 'wx', mode: 0o600 })
-      const result = db.prepare(`
-        INSERT INTO gifs (id, user_id, sha256, filename, size, width, height, duration_ms, title, description,
-          tags, vibe, emoji, favorite, search, source, created_at, updated_at, mime_type, kind, sticker_filename, sticker_size)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,sha256) DO NOTHING
-      `).run(id, userId, digest, filename, data.length, width, height, durationMs, values.title, values.description,
-        JSON.stringify(values.tags), values.vibe, values.emoji, +values.favorite, searchable({ filename, ...values }),
-        source ? JSON.stringify(source) : null, now, now, mimeType, values.kind,
-        sticker ? stem + '.' + sticker.extension : null, sticker?.data.length ?? 0)
-      if (!result.changes) checkDuplicate()
+      transaction(db, () => {
+        const result = db.prepare(`
+          INSERT INTO gifs (id, user_id, sha256, filename, size, width, height, duration_ms, title, description,
+            tags, vibe, emoji, favorite, search, source, created_at, updated_at, mime_type, kind, sticker_filename, sticker_size)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,sha256) DO NOTHING
+        `).run(id, userId, digest, filename, data.length, width, height, durationMs, values.title, values.description,
+          JSON.stringify(values.tags), values.vibe, values.emoji, +values.favorite, searchable({ filename, ...values }),
+          source ? JSON.stringify(source) : null, now, now, mimeType, values.kind,
+          sticker ? stem + '.' + sticker.extension : null, sticker?.data.length ?? 0)
+        if (!result.changes) checkDuplicate()
+        if (meta.collectionIds?.length) collections.setForFile(userId, id, meta.collectionIds)
+      })
     } catch (error) {
       await removeFiles(files)
       throw error
@@ -183,12 +204,15 @@ export function createLibrary(db: DatabaseSync, config: Config) {
     return find(userId, id)
   }
 
-  function update(userId: string, id: string, changes: Partial<Metadata>) {
-    const item = { ...find(userId, id), ...changes }
-    db.prepare(`UPDATE gifs SET kind=?, title=?, description=?, tags=?, vibe=?, emoji=?, favorite=?, search=?, updated_at=?
-      WHERE id=? AND user_id=?`).run(item.kind, item.title, item.description, JSON.stringify(item.tags), item.vibe, item.emoji,
-      +item.favorite, searchable(item), new Date().toISOString(), id, userId)
-    return find(userId, id)
+  function update(userId: string, id: string, changes: z.infer<typeof metadataSchema>) {
+    return transaction(db, () => {
+      const item = { ...find(userId, id), ...changes }
+      if (changes.collectionIds) collections.setForFile(userId, id, changes.collectionIds)
+      db.prepare(`UPDATE gifs SET kind=?, title=?, description=?, tags=?, vibe=?, emoji=?, favorite=?, search=?, updated_at=?
+        WHERE id=? AND user_id=?`).run(item.kind, item.title, item.description, JSON.stringify(item.tags), item.vibe, item.emoji,
+        +item.favorite, searchable(item), new Date().toISOString(), id, userId)
+      return find(userId, id)
+    })
   }
 
   async function remove(userId: string, id: string) {
@@ -197,7 +221,7 @@ export function createLibrary(db: DatabaseSync, config: Config) {
     await removeFiles(paths(item))
   }
 
-  return { find, list, stats, add, update, remove, paths }
+  return { find, list, stats, add, update, remove, paths, collections }
 }
 
 export type MediaLibrary = ReturnType<typeof createLibrary>

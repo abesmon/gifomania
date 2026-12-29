@@ -9,7 +9,7 @@ export function openDatabase(dir: string) {
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;')
   db.function('norm', { deterministic: true }, s => normalize(String(s)))
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
-  if (version > 2) throw new Error('База данных создана более новой версией Gifomania.')
+  if (version > 3) throw new Error('База данных создана более новой версией Gifomania.')
   if (version === 0) {
     db.exec(`
       BEGIN IMMEDIATE;
@@ -78,6 +78,28 @@ export function openDatabase(dir: string) {
         ALTER TABLE gifs ADD COLUMN sticker_size INTEGER NOT NULL DEFAULT 0;
         CREATE INDEX gifs_kind ON gifs(user_id, kind, created_at DESC);
         PRAGMA user_version = 2;
+      `)
+    })
+  }
+  if (version < 3) {
+    transaction(db, () => {
+      db.exec(`
+        CREATE TABLE collections (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          name_key TEXT NOT NULL,
+          color TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          UNIQUE(user_id, name_key)
+        ) STRICT;
+        CREATE TABLE collection_items (
+          collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+          gif_id TEXT NOT NULL REFERENCES gifs(id) ON DELETE CASCADE,
+          PRIMARY KEY(collection_id, gif_id)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX collection_items_by_file ON collection_items(gif_id, collection_id);
+        PRAGMA user_version = 3;
       `)
     })
   }
