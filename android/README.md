@@ -30,9 +30,13 @@
 
 Каталог и просмотренные файлы кешируются в каталоге приложения. Пароль не сохраняется. Сессия или API-ключ шифруются с помощью Android Keystore. Выход из аккаунта очищает кеш и данные входа. Чтобы отозвать сам API-ключ, удалите его на сайте.
 
+## Сборки GitHub
+
+Тестовый APK доступен в [CI](https://github.com/abesmon/gifomania/actions/workflows/ci.yml?query=branch%3Amain) в разделе **Artifacts → gifomania-android-debug**. Он ставится отдельно от основной версии. Для обновления обычного приложения используйте подписанный APK из [GitHub Releases](https://github.com/abesmon/gifomania/releases). [Как проверить сборку](../docs/ci.md).
+
 ## Сборка
 
-Откройте папку `android/` в Android Studio или используйте JDK 17 или 21 и Android SDK 36 с настроенным `ANDROID_HOME`. Команды выполняются из корня репозитория.
+Версия приложения берётся из корневого `package.json`. Откройте папку `android/` в Android Studio или используйте JDK 17 или 21 и Android SDK 36 с настроенным `ANDROID_HOME`. Команды выполняются из корня репозитория.
 
 ```sh
 cd android

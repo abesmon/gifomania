@@ -1,8 +1,12 @@
 # <img src="public/mark.svg" width="32" alt=""> Gifomania
 
+[![CI](https://github.com/abesmon/gifomania/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abesmon/gifomania/actions/workflows/ci.yml)
+[![Security](https://github.com/abesmon/gifomania/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/abesmon/gifomania/actions/workflows/security.yml)
+[![MIT](https://img.shields.io/badge/license-MIT-2f7136)](LICENSE)
+
 Личная коллекция гифок, мемов, картинок и стикеров на своём сервере. Один контейнер с веб-интерфейсом и REST API, один том для данных.
 
-[Android и клавиатура](android/README.md) · [Мобильный сайт](docs/mobile.png) · [Руководство](docs/guide.md) · [API](docs/api.md) · [OpenAPI](public/openapi.json) · [Подключение источников](docs/providers.md)
+[Android и клавиатура](android/README.md) · [Мобильный сайт](docs/mobile.png) · [Руководство](docs/guide.md) · [API](docs/api.md) · [OpenAPI](public/openapi.json) · [Подключение источников](docs/providers.md) · [Сборки и релизы](docs/ci.md)
 
 ![Gifomania с личными подборками и поиском по коллекции](docs/gallery.png)
 

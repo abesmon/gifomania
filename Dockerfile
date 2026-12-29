@@ -1,4 +1,6 @@
-FROM node:24-bookworm-slim AS deps
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
+
+FROM base AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-fund --no-audit
@@ -14,7 +16,7 @@ COPY src ./src
 COPY public ./public
 RUN npm run build
 
-FROM node:24-bookworm-slim
+FROM base
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/data
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
@@ -22,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 RUN install -d -m 0700 -o node -g node /data
 COPY --from=runtime-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY package.json ./
+COPY package.json LICENSE ./
 COPY server ./server
 COPY shared ./shared
 USER node
