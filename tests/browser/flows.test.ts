@@ -104,14 +104,21 @@ test('desktop – drop, first login, edit, search, download, drag out, duplicate
   await search.press('Escape')
   await button(page, 'Каникулы').waitFor()
   await page.waitForSelector('.open-tile img[src^="blob:"]')
-  const drag = await page.locator('.open-tile img').evaluate(el => {
+  const drag = await page.locator('.open-tile img').evaluate(async (el: HTMLImageElement) => {
+    await el.decode()
     const dt = new DataTransfer()
-    el.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }))
-    return { url: dt.getData('text/uri-list'), download: dt.getData('DownloadURL'),
+    el.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true, cancelable: true }))
+    const data = { url: el.closest('a')?.href || dt.getData('text/uri-list'), types: Array.from(dt.types), download: dt.getData('DownloadURL'),
       file: dt.files[0]?.name, size: dt.files[0]?.size }
+    el.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }))
+    return data
   })
   assert.ok(drag.url.endsWith('/original.gif'))
-  if (engine === 'chromium') {
+  if (engine === 'webkit') {
+    // A single custom type suppresses the macOS system image drag.
+    assert.deepEqual(drag.types, [])
+    assert.equal(await page.locator('.open-tile a[href]').count(), 0)
+  } else {
     assert.ok(drag.download.includes(name))
     assert.equal(drag.file, name)
     assert.equal(drag.size, (await readFile(path)).byteLength)
@@ -208,21 +215,43 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
     receiver.addEventListener('dragover', e => e.preventDefault())
     receiver.addEventListener('drop', e => {
       e.preventDefault()
-      receiver.dataset.href = e.dataTransfer!.getData('text/uri-list')
+      receiver.dataset.drop = 'yes'
+      receiver.dataset.href = e.dataTransfer!.getData('text/uri-list') || receiver.dataset.link || ''
     })
     document.addEventListener('dragstart', e => {
+      receiver.dataset.drop = 'no'
+      receiver.dataset.href = ''
+      receiver.dataset.link = (e.target as HTMLElement).closest('a')?.href || ''
+      receiver.dataset.nativeFiles = String(e.dataTransfer!.types.includes('Files'))
       receiver.dataset.files = Array.from(e.dataTransfer!.files).map(f => f.type).join(',')
       receiver.dataset.download = e.dataTransfer!.getData('DownloadURL')
     })
   })
   const receiver = page.locator('#test-receiver')
-  const drag = async () => {
+  const drag = async (paused = false) => {
     const image = page.locator('.open-tile img').first()
     await image.hover()
+    if (engine === 'webkit') {
+      await page.waitForSelector('.open-tile img[src^="blob:"]', { state: 'attached' })
+      const info = await image.evaluate(async (el: HTMLImageElement) => {
+        await el.decode()
+        return { original: el.currentSrc.startsWith('blob:'), opacity: getComputedStyle(el).opacity }
+      })
+      assert.deepEqual(info, { original: true, opacity: paused ? '0' : '1' })
+    }
     await image.dragTo(receiver)
-    const { href, files, download } = await receiver.evaluate(el => ({ ...(el as HTMLElement).dataset }))
-    assert.equal(files, 'image/gif')
-    assert.ok(download?.startsWith('image/gif:sun.gif:'))
+    const { href, files, download, link, nativeFiles, drop } = await receiver.evaluate(el => ({ ...(el as HTMLElement).dataset }))
+    assert.equal(drop, 'yes')
+    if (engine === 'webkit') {
+      assert.equal(nativeFiles, 'true')
+      assert.equal(download, '')
+      assert.equal(link, href)
+      assert.equal(await page.locator('.open-tile a[href]').count(), 0)
+    } else {
+      assert.equal(files, 'image/gif')
+      assert.ok(download?.startsWith('image/gif:sun.gif:'))
+    }
+    assert.equal(await page.locator('.drop-overlay').count(), 0)
     assert.ok(href)
     return href
   }
@@ -233,14 +262,14 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
     assert.equal((await other.request.get(normal)).status(), 401)
     await button(page, 'Приостановить анимацию').click()
     await page.waitForSelector('.open-tile img[src$=".webp"]')
-    assert.equal(await drag(), normal)
+    assert.equal(await drag(true), normal)
     await button(page, 'Настройки аккаунта').click()
     const setting = page.getByRole('checkbox', { name: /Временные ссылки/ })
     assert.equal(await setting.isChecked(), false)
     await setting.check()
     await screenshot(page, 'links')
     await page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).click()
-    const [registration, link] = await Promise.all([page.waitForResponse(r => r.url().endsWith('/transfer')), drag()])
+    const [registration, link] = await Promise.all([page.waitForResponse(r => r.url().endsWith('/transfer')), drag(true)])
     assert.equal(registration.status(), 201)
     assert.ok(link.includes('/api/v1/transfers/'))
     const response = await other.request.get(link)
@@ -251,6 +280,73 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
     await button(page, 'Войти').waitFor()
     assert.equal((await other.request.get(link)).status(), 404)
   } finally { await other.close() }
+})
+
+test('sharing a paused GIF hands off the original file without a link', async t => {
+  const page = await loginForUpload(t)
+  // Record the browser handoff without opening the OS sheet or sending anything.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'canShare', { value: () => true })
+    Object.defineProperty(navigator, 'share', { value: async (payload: ShareData) => {
+      const file = payload.files![0]!
+      const reader = new FileReader()
+      reader.onload = () => {
+        document.body.dataset.handoff = JSON.stringify({
+          fields: Object.keys(payload), name: file.name, type: file.type, body: String(reader.result).split(',')[1],
+        })
+      }
+      reader.readAsDataURL(file)
+    } })
+  })
+  await page.reload()
+  await button(page, 'Приостановить анимацию').click()
+  const transfers: string[] = []
+  page.on('request', req => { if (req.url().endsWith('/transfer')) transfers.push(req.url()) })
+  const path = 'public/picks/garden.gif'
+  await drop(page, path, 'Летний сад.gif')
+  await button(page, 'Летний сад').hover()
+  if (engine === 'chromium') await button(page, 'Летний сад').click()
+  await button(page, 'Поделиться').click()
+  await page.waitForFunction(() => !!document.body.dataset.handoff)
+  const received = JSON.parse((await page.locator('body').getAttribute('data-handoff'))!)
+  assert.deepEqual(received.fields, ['files'])
+  assert.equal(received.name, 'Летний сад.gif')
+  assert.equal(received.type, 'image/gif')
+  assert.deepEqual(Buffer.from(received.body, 'base64'), await readFile(path))
+  assert.deepEqual(transfers, [])
+})
+
+if (engine === 'webkit') test('WebKit never drags a WebP placeholder or reimports its own native GIF', async t => {
+  const page = await loginForUpload(t)
+  const { promise, resolve } = Promise.withResolvers<void>()
+  await page.route('**/original.gif', async route => { await promise; await route.continue() })
+  const path = 'public/picks/garden.gif'
+  await drop(page, path, 'Лето.gif')
+  const img = page.locator('.open-tile img').first()
+  await img.hover()
+  try {
+    assert.equal(await img.evaluate(el => el.dispatchEvent(new DragEvent('dragstart', {
+      dataTransfer: new DataTransfer(), bubbles: true, cancelable: true,
+    }))), false)
+    await page.getByText(/GIF ещё загружается/).waitFor()
+    assert.equal(await page.locator('.open-tile a[href]').count(), 0)
+  } finally { resolve() }
+  await page.waitForSelector('.open-tile img[src^="blob:"]')
+  await page.getByText(/GIF ещё загружается/).waitFor({ state: 'hidden' })
+  await img.evaluate(async (el: HTMLImageElement) => {
+    await el.decode()
+    el.dispatchEvent(new DragEvent('dragstart', { dataTransfer: new DataTransfer(), bubbles: true }))
+  })
+  const requests: string[] = []
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/gifs')) requests.push(r.url())
+  })
+  await drop(page, path, 'Лето.gif')
+  await img.dispatchEvent('dragend')
+  await drop(page, 'public/picks/sunset.gif', 'Закат.gif')
+  await button(page, 'Закат').waitFor()
+  assert.equal(requests.length, 1)
+  assert.equal(await page.locator('.tile').count(), 2)
 })
 
 test('multiple pages – edits keep the visible range, a fresh filter starts at the first GIF', async t => {

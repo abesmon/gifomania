@@ -32,7 +32,13 @@ export function useDrop(enabled: boolean, accept: (files: File[]) => void) {
   useEffect(() => { callback.current = accept })
   useEffect(() => {
     let depth = 0
-    const external = (e: DragEvent) => e.dataTransfer?.types.includes('Files') &&
+    // Safari's native image drag must have no custom data types. Track the
+    // source in this window so moving a GIF across the grid never reuploads it.
+    let source: HTMLImageElement | null = null
+    const start = (e: DragEvent) => {
+      source = !e.defaultPrevented && e.target instanceof HTMLImageElement ? e.target : null
+    }
+    const external = (e: DragEvent) => !source?.isConnected && e.dataTransfer?.types.includes('Files') &&
       !e.dataTransfer.types.includes('application/x-gifomania')
     const enter = (e: DragEvent) => {
       if (!external(e)) return
@@ -44,13 +50,13 @@ export function useDrop(enabled: boolean, accept: (files: File[]) => void) {
       e.preventDefault()
       if (e.dataTransfer) e.dataTransfer.dropEffect = enabled ? 'copy' : 'none'
     }
-    const reset = () => { depth = 0; setDragging(false) }
+    const reset = () => { source = null; depth = 0; setDragging(false) }
     const leave = (e: DragEvent) => { if (external(e) && --depth <= 0) reset() }
     const drop = (e: DragEvent) => {
+      const upload = external(e) && enabled
+      if (source?.isConnected || e.dataTransfer?.types.includes('Files')) e.preventDefault()
       reset()
-      if (!e.dataTransfer?.types.includes('Files')) return
-      e.preventDefault()
-      if (external(e) && enabled) callback.current(Array.from(e.dataTransfer.files))
+      if (upload && e.dataTransfer) callback.current(Array.from(e.dataTransfer.files))
     }
     const paste = (e: ClipboardEvent) => {
       if (enabled && e.clipboardData?.files.length) {
@@ -58,6 +64,7 @@ export function useDrop(enabled: boolean, accept: (files: File[]) => void) {
         callback.current(Array.from(e.clipboardData.files))
       }
     }
+    window.addEventListener('dragstart', start)
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragover', over)
     window.addEventListener('dragleave', leave)
@@ -65,6 +72,7 @@ export function useDrop(enabled: boolean, accept: (files: File[]) => void) {
     window.addEventListener('drop', drop)
     window.addEventListener('paste', paste)
     return () => {
+      window.removeEventListener('dragstart', start)
       window.removeEventListener('dragenter', enter)
       window.removeEventListener('dragover', over)
       window.removeEventListener('dragleave', leave)

@@ -255,7 +255,7 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
       {personal && stats.error && <p role="alert" className="error-line">{stats.error}</p>}
       {catalog.items.length > 0 && <Masonry items={catalog.items} compact={scale === 'compact'}
         render={item => <Tile item={item} playing={online || playing} added={!!imports[keyOf(item)]} onOpen={() => setDetail(item)}
-          onAdd={() => add(item)} onHeart={heart} />} />}
+          onAdd={() => add(item)} onHeart={heart} onShareError={message => setToast({ message, problem: true })} />} />}
       {catalog.loading && <div className="loading" role="status"><LoaderCircle className="spin" size={24} />Загружаю…</div>}
       {catalog.error && <div className="empty">
         <AlertCircle /><h2>{catalog.error}</h2><button className="button" onClick={catalog.retry}>Попробовать снова</button>

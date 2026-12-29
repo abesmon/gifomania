@@ -169,7 +169,7 @@ export function Details({ item, stats, active, close, saved, removed, add, added
         <div className="media-stats">{item.width} × {item.height} · {bytes(item.size)}{item.durationMs > 0 && ' · ' + duration(item.durationMs)}</div>
         <div className="actions">
           {item.durationMs > 0 && <PlayButton playing={playing} toggle={() => setPlaying(!playing)} />}
-          <ShareButton item={item} error={() => setError('Не получилось отправить файл. Попробуйте скачать его.')} />
+          <ShareButton item={item} error={setError} />
           <DownloadLink item={item} label="Скачать" />
         </div>
       </div>}

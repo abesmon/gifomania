@@ -9,6 +9,12 @@ export const isOwn = (item: Card): item is Gif => 'favorite' in item
 export const keyOf = (item: Card) => isRemote(item) ? item.key : item.id
 export const DragUrl = createContext<(item: Gif) => string>(item => item.fileUrl)
 
+// On Apple WebKit even one setData() replaces the system image pasteboard,
+// including the GIF, promised file and TIFF representation used by macOS apps.
+const nativeDrag = navigator.vendor === 'Apple Computer, Inc.'
+const canShareGif = typeof navigator.share === 'function' &&
+  navigator.canShare?.({ files: [new File(['GIF'], 'image.gif', { type: 'image/gif' })] })
+
 const inFlight = new Map<string, Promise<File>>()
 // Share an original between the visible card, detail view and share sheet.
 // Weak references let the browser drop bytes as soon as no view needs them.
@@ -63,6 +69,8 @@ export function GifImage({ item, playing, detail = false }: { item: Card; playin
   const image = useRef<HTMLImageElement>(null)
   const [near, setNear] = useState(detail)
   const [hover, setHover] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [waiting, setWaiting] = useState(false)
   const [loaded, setLoaded] = useState<{ file: File; url: string }>()
   const [broken, setBroken] = useState(false)
   const remote = isRemote(item)
@@ -72,7 +80,7 @@ export function GifImage({ item, playing, detail = false }: { item: Card; playin
     observer.observe(image.current)
     return () => observer.disconnect()
   }, [detail])
-  const load = !remote && near && (playing || hover)
+  const load = !remote && (dragging || (near && (playing || hover || waiting)))
   useEffect(() => {
     if (!load || isRemote(item)) return
     let active = true
@@ -91,12 +99,38 @@ export function GifImage({ item, playing, detail = false }: { item: Card; playin
   }, [load, item.previewUrl])
 
   if (broken) return <span className="broken" role="img" aria-label="Превью недоступно"><ImageOff /></span>
-  return <img ref={image} alt={item.title} decoding="async" loading={detail ? 'eager' : 'lazy'}
-    src={playing && loaded ? loaded.url : item.previewUrl}
-    draggable={!remote} onDragStart={e => !remote && startDrag(e, item,
+  const pausedSource = nativeDrag && !playing && !!loaded
+  const picture = <img ref={image} alt={item.title} decoding="async" loading={detail ? 'eager' : 'lazy'}
+    src={loaded && (playing || nativeDrag) ? loaded.url : item.previewUrl}
+    className={pausedSource ? 'paused-original' : undefined}
+    draggable={remote ? false : nativeDrag ? undefined : true}
+    onDragStart={nativeDrag ? undefined : e => !remote && startDrag(e, item,
       isOwn(item) ? dragUrl(item) : item.fileUrl, loaded?.file ?? loadedFiles.get(item.fileUrl)?.deref())}
     onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}
+    onLoad={e => { if (e.currentTarget.currentSrc === loaded?.url) setWaiting(false) }}
     onError={() => setBroken(true)} />
+  if (remote || !nativeDrag) return picture
+
+  // WebKit reads the enclosing link after dragstart. Supply the actual URL
+  // without touching the native image data or making the tile a link on click.
+  return <a onDragStart={e => {
+    const img = image.current
+    if (!loaded || !img?.complete || img.currentSrc !== loaded.url || !img.naturalWidth) {
+      e.preventDefault()
+      setWaiting(true)
+      return
+    }
+    e.currentTarget.href = isOwn(item) ? dragUrl(item) : item.fileUrl
+    e.dataTransfer.effectAllowed = 'copy'
+    setDragging(true)
+  }} onDragEnd={e => {
+    e.currentTarget.removeAttribute('href')
+    setDragging(false)
+  }}>
+    {picture}
+    {pausedSource && <img className="still-preview" alt="" draggable={false} src={item.previewUrl} />}
+    {waiting && <span className="drag-wait" role="status">GIF ещё загружается…</span>}
+  </a>
 }
 
 export function DownloadLink({ item, label }: { item: Media; label?: string }) {
@@ -104,16 +138,17 @@ export function DownloadLink({ item, label }: { item: Media; label?: string }) {
     aria-label="Скачать GIF" title="Скачать GIF"><Download size={18} />{label}</a>
 }
 
-export function ShareButton({ item, error }: { item: Media; error: () => void }) {
-  if (!navigator.canShare?.({ files: [new File(['GIF'], item.filename, { type: 'image/gif' })] })) return null
+export function ShareButton({ item, error, compact }: { item: Media; error: (message: string) => void; compact?: boolean }) {
+  if (!canShareGif) return null
   async function share() {
     try {
       await navigator.share({ files: [await original(item)] })
     } catch (e) {
-      if (!(e instanceof Error && e.name === 'AbortError')) error()
+      if (!(e instanceof Error && e.name === 'AbortError')) error('Не получилось отправить файл. Попробуйте скачать его.')
     }
   }
-  return <button type="button" className="button" onClick={share} aria-label="Поделиться" title="Поделиться"><Share2 size={18} /></button>
+  return <button type="button" className={compact ? 'card-action share-gif' : 'button'} onClick={share}
+    aria-label="Поделиться" title="Поделиться GIF"><Share2 size={18} /></button>
 }
 
 export function PlayButton({ playing, toggle }: { playing: boolean; toggle: () => void }) {
@@ -130,9 +165,10 @@ type TileProps = {
   onOpen: () => void
   onAdd: () => void
   onHeart: (gif: Gif) => void
+  onShareError: (message: string) => void
 }
 
-export function Tile({ item, playing, added, onOpen, onAdd, onHeart }: TileProps) {
+export function Tile({ item, playing, added, onOpen, onAdd, onHeart, onShareError }: TileProps) {
   const own = isOwn(item)
   const remote = isRemote(item)
   const favorite = own && item.favorite
@@ -151,6 +187,7 @@ export function Tile({ item, playing, added, onOpen, onAdd, onHeart }: TileProps
       </button> : <button className={'card-action' + (added ? ' added' : '')} aria-label={saveLabel} title={saveLabel}
         onClick={onAdd}>{added ? <Check size={19} /> : <Plus size={20} />}</button>}
       {!remote && <DownloadLink item={item} />}
+      {!remote && nativeDrag && <ShareButton compact item={item} error={onShareError} />}
     </div>
     <span className="tile-title">{item.title}</span>
   </article>
