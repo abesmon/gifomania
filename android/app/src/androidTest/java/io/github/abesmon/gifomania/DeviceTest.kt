@@ -1,5 +1,6 @@
 package io.github.abesmon.gifomania
 
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.AnimatedImageDrawable
 import android.view.View
@@ -40,6 +41,12 @@ class DeviceTest {
         val files = details.providers.orEmpty().first { it.authority == device.packageName + ".media" }
         assertTrue(files.grantUriPermissions)
         assertFalse(files.exported)
+        for ((action, type) in listOf(Intent.ACTION_SEND to "text/plain", Intent.ACTION_SEND to "image/gif",
+            Intent.ACTION_SEND_MULTIPLE to "image/png")) {
+            val intent = Intent(action).setType(type).setPackage(device.packageName)
+            val target = intent.resolveActivity(device.packageManager)
+            assertEquals(ImportActivity::class.java.name, target?.className)
+        }
     }
 
     /** Only run against an empty debug installation. Never replace a user's account. */
@@ -75,6 +82,7 @@ class DeviceTest {
                     search.text.clear()
                     assertEquals(5, adapter.itemCount)
                 }
+                verifyIncoming(device)
             } finally {
                 instrumentation.runOnMainSync {
                     if (app.state.value.account?.origin == endpoint) app.disconnect()

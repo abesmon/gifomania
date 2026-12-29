@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.AtomicFile
 import androidx.core.content.edit
+import io.github.abesmon.gifomania.links.LinkResolver
+import io.github.abesmon.gifomania.links.PublicWeb
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +44,8 @@ data class LibraryState(
 val Context.library get() = applicationContext as Gifomania
 
 class Gifomania : Application() {
+    internal val links by lazy { LinkResolver(reader = PublicWeb(this)) }
+    private val startedAt = System.currentTimeMillis()
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val lock = Mutex()
     private val vault by lazy { Vault(this) }
@@ -59,7 +63,11 @@ class Gifomania : Application() {
     override fun onCreate() {
         super.onCreate()
         worker.launch {
-            val account = withContext(Dispatchers.IO) { vault.restore() }
+            val account = withContext(Dispatchers.IO) {
+                // A killed process may have left an unconfirmed private preview behind.
+                File(cacheDir, "incoming").listFiles()?.filter { it.lastModified() < startedAt }?.forEach { it.delete() }
+                vault.restore()
+            }
             if (account == null) {
                 withContext(Dispatchers.IO) { clearDisk() }
                 live.value = LibraryState(ready = true)

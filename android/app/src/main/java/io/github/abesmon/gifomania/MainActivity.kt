@@ -54,6 +54,10 @@ class MainActivity : ComponentActivity() {
         root.layer(ProgressBar(this), 42, 42)
         lifecycleScope.launch {
             library.state.collect { state ->
+                if (intent.action == ImportActivity.CONNECT && state.account != null) {
+                    finish()
+                    return@collect
+                }
                 if (owner !== state.account || screen == null || !state.ready) {
                     sheet?.dismiss()
                     home?.close()
@@ -352,8 +356,37 @@ class MainActivity : ComponentActivity() {
         }
 
         private fun upload() {
-            selectFolder = data?.catalog?.folders?.firstOrNull { it.id == selection.scope }?.id
-            picker.launch(arrayOf("image/*", "video/mp4", "video/webm", "application/x-tgsticker", "application/gzip"))
+            val folder = data?.catalog?.folders?.firstOrNull { it.id == selection.scope }
+            val dialog = openSheet("Добавить в коллекцию")
+            with(dialog.content) {
+                put(action("Выбрать файлы", Icon.UPLOAD, true) {
+                    dialog.dismiss()
+                    selectFolder = folder?.id
+                    picker.launch(arrayOf("image/*", "video/mp4", "video/webm", "application/x-tgsticker", "application/gzip"))
+                })
+                put(label("Или по ссылке", 15, ink, true), top = 22)
+                val address = put(field("Ссылка на картинку или страницу",
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    8192), top = 10)
+                val preview = put(action("Предпросмотр", Icon.GLOBE) {
+                    val text = address.text.toString()
+                    if (sharedLinks(text).isEmpty()) {
+                        address.error = "Вставьте ссылку с https://"
+                    } else {
+                        dialog.dismiss()
+                        startActivity(Intent(this@MainActivity, ImportActivity::class.java).apply {
+                            action = Intent.ACTION_SEND
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                            putExtra("folder", folder?.id)
+                        })
+                    }
+                }, top = 10)
+                address.imeOptions = EditorInfo.IME_ACTION_GO
+                address.setOnEditorActionListener { _, _, _ -> preview.performClick() }
+                put(label("Из другого приложения выберите «Поделиться» → Gifomania.", 14, muted), top = 14)
+            }
+            dialog.show()
         }
 
         private fun types() {

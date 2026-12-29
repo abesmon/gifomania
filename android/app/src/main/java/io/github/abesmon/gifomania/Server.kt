@@ -111,11 +111,12 @@ class Server(val account: Account) {
         execute(request("/api/v1/collections/$folderId/items").patch(change.body()).build()) { Unit }
     }
 
-    fun upload(filename: String, file: RequestBody, folderId: String?): Boolean {
+    fun upload(filename: String, file: RequestBody, folderId: String?, title: String? = null): Boolean {
         val data = MultipartBody.Builder().setType(MultipartBody.FORM)
-        if (folderId != null) data.addFormDataPart(
-            "metadata", JSONObject().put("collectionIds", JSONArray().put(folderId)).toString()
-        )
+        val metadata = JSONObject()
+        if (folderId != null) metadata.put("collectionIds", JSONArray().put(folderId))
+        if (!title.isNullOrBlank()) metadata.put("title", title.trim())
+        if (metadata.length() > 0) data.addFormDataPart("metadata", metadata.toString())
         data.addFormDataPart("file", filename, file)
         val upload = request("/api/v1/gifs").post(data.build()).build()
         uploadClient.newCall(upload).execute().use { response ->

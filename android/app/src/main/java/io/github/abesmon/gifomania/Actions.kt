@@ -19,6 +19,7 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import org.json.JSONObject
 import java.io.IOException
+import java.io.InputStream
 
 fun MainActivity.preview(item: Reaction) {
     val media = library.media ?: return
@@ -138,16 +139,16 @@ private fun MainActivity.organize(item: Reaction) {
     dialog.show()
 }
 
-private class Document(
-    private val resolver: ContentResolver,
-    private val uri: Uri,
+internal class UploadBody(
+    private val type: String?,
     private val size: Long,
+    private val open: () -> InputStream?,
     private val progress: (Int) -> Unit
 ) : RequestBody() {
-    override fun contentType() = (resolver.getType(uri) ?: "application/octet-stream").toMediaTypeOrNull()
+    override fun contentType() = (type ?: "application/octet-stream").toMediaTypeOrNull()
     override fun isOneShot() = true
     override fun writeTo(sink: BufferedSink) {
-        val source = resolver.openInputStream(uri) ?: throw IOException()
+        val source = open() ?: throw IOException()
         source.use {
             val bytes = ByteArray(64 * 1024)
             var written = 0L
@@ -192,17 +193,18 @@ fun MainActivity.sendFiles(files: List<Uri>, folder: String?) {
                 val label = getString(R.string.upload_progress, index + 1, files.size)
                 caption.text = label
                 try {
-                    val (name, size) = withContext(Dispatchers.IO) {
+                    val (name, size, type) = withContext(Dispatchers.IO) {
                         require(uri.scheme == ContentResolver.SCHEME_CONTENT)
                         val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-                        contentResolver.query(uri, columns, null, null, null)?.use {
+                        val (filename, length) = contentResolver.query(uri, columns, null, null, null)?.use {
                             if (it.moveToFirst()) (it.getString(0) ?: "reaction") to it.getLong(1) else null
                         } ?: ("reaction" to 0L)
+                        Triple(filename, length, contentResolver.getType(uri))
                     }
                     if (library.state.value.account !== owner) return@launch
                     status.text = name
                     progress.isIndeterminate = size <= 0
-                    val body = Document(contentResolver, uri, size) { percent ->
+                    val body = UploadBody(type, size, { contentResolver.openInputStream(uri) }) { percent ->
                         progress.post {
                             if (current != index || !dialog.isShowing) return@post
                             caption.text = if (percent == 100) "Сервер обрабатывает файл…" else "$label · $percent%"

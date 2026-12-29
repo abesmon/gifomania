@@ -42,7 +42,7 @@ class Outgoing(val uri: Uri, item: Reaction) {
     }
 }
 
-private fun ImageDecoder.limit(maxSide: Int, info: ImageDecoder.ImageInfo) {
+internal fun ImageDecoder.limit(maxSide: Int, info: ImageDecoder.ImageInfo) {
     val size = info.size
     val factor = max(size.width, size.height).toFloat() / maxSide
     if (factor > 1f) setTargetSize(max(1, (size.width / factor).toInt()), max(1, (size.height / factor).toInt()))

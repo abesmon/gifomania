@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Only installed with the test APK. Serves a synthetic image, never user files. -->
+        <provider android:name="io.github.abesmon.gifomania.TestPictureProvider"
+            android:authorities="io.github.abesmon.gifomania.debug.test.picture"
+            android:exported="true" />
+    </application>
+</manifest>
