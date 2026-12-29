@@ -1,0 +1,16 @@
+node_modules/
+dist/
+data/
+setup-code
+*.sqlite
+*.sqlite-*
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+coverage/
+playwright-report/
+test-results/
+
+*.tar.gz

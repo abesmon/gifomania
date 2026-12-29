@@ -1,0 +1,5 @@
+# Automatically included by plain `docker compose up` on a local machine.
+services:
+  gifomania:
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-3000}:3000"

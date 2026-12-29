@@ -1,0 +1,22 @@
+services:
+  gifomania:
+    build: .
+    restart: unless-stopped
+    init: true
+    expose:
+      - "3000"
+    environment:
+      REGISTRATION_OPEN: ${REGISTRATION_OPEN:-false}
+      SETUP_CODE: ${SETUP_CODE:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      MAX_FILE_MB: ${MAX_FILE_MB:-25}
+      ENABLE_COMMONS: ${ENABLE_COMMONS:-true}
+      GIF_SOURCES: ${GIF_SOURCES:-[]}
+    volumes:
+      - gifomania-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  gifomania-data:

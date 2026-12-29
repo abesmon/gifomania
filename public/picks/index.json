@@ -1,0 +1,297 @@
+[
+  {
+    "id": "cat",
+    "title": "Сейчас всё сделаю",
+    "description": "Рыжий кот в наушниках печатает на клавиатуре. Дедлайн уже близко.",
+    "tags": [
+      "котики",
+      "работа",
+      "реакции"
+    ],
+    "vibe": "Жиза",
+    "emoji": "😼",
+    "filename": "cat.gif",
+    "width": 414,
+    "height": 354,
+    "size": 1296011,
+    "durationMs": 2000,
+    "fileUrl": "/picks/cat.gif",
+    "previewUrl": "/picks/cat.webp"
+  },
+  {
+    "id": "sunset",
+    "title": "На закате",
+    "description": "На крыше большого города. По проводам бежит последний солнечный свет.",
+    "tags": [
+      "пиксели",
+      "пейзажи",
+      "котики"
+    ],
+    "vibe": "Чилл",
+    "emoji": "🌇",
+    "filename": "sunset.gif",
+    "width": 368,
+    "height": 444,
+    "size": 176479,
+    "durationMs": 3200,
+    "fileUrl": "/picks/sunset.gif",
+    "previewUrl": "/picks/sunset.webp"
+  },
+  {
+    "id": "smile",
+    "title": "Всё отлично",
+    "description": "Золотой смайлик подмигивает. Улыбнись в ответ!",
+    "tags": [
+      "реакции",
+      "радость"
+    ],
+    "vibe": "Смешно",
+    "emoji": "😉",
+    "filename": "smile.gif",
+    "width": 412,
+    "height": 335,
+    "size": 1215862,
+    "durationMs": 2000,
+    "fileUrl": "/picks/smile.gif",
+    "previewUrl": "/picks/smile.webp"
+  },
+  {
+    "id": "bunny",
+    "title": "Обнимашки",
+    "description": "Маленький кролик посылает тебе большое сердце.",
+    "tags": [
+      "животные",
+      "реакции",
+      "любовь"
+    ],
+    "vibe": "Мило",
+    "emoji": "🥹",
+    "filename": "bunny.gif",
+    "width": 420,
+    "height": 440,
+    "size": 414438,
+    "durationMs": 2000,
+    "fileUrl": "/picks/bunny.gif",
+    "previewUrl": "/picks/bunny.webp"
+  },
+  {
+    "id": "night",
+    "title": "Время мечтать",
+    "description": "Полная луна, падающие звёзды и тихий лес на берегу горного озера.",
+    "tags": [
+      "пиксели",
+      "пейзажи",
+      "космос"
+    ],
+    "vibe": "Чилл",
+    "emoji": "🌙",
+    "filename": "night.gif",
+    "width": 380,
+    "height": 296,
+    "size": 253603,
+    "durationMs": 3200,
+    "fileUrl": "/picks/night.gif",
+    "previewUrl": "/picks/night.webp"
+  },
+  {
+    "id": "wow",
+    "title": "Вот это да!",
+    "description": "Слов нет. Одно большое WOW!",
+    "tags": [
+      "реакции",
+      "надписи"
+    ],
+    "vibe": "Шок",
+    "emoji": "🤯",
+    "filename": "wow.gif",
+    "width": 472,
+    "height": 340,
+    "size": 756000,
+    "durationMs": 2000,
+    "fileUrl": "/picks/wow.gif",
+    "previewUrl": "/picks/wow.webp"
+  },
+  {
+    "id": "duck",
+    "title": "На расслабоне",
+    "description": "Утка в тёмных очках на волнах. У меня сегодня выходной.",
+    "tags": [
+      "животные",
+      "отдых"
+    ],
+    "vibe": "Чилл",
+    "emoji": "😎",
+    "filename": "duck.gif",
+    "width": 436,
+    "height": 313,
+    "size": 1192167,
+    "durationMs": 2000,
+    "fileUrl": "/picks/duck.gif",
+    "previewUrl": "/picks/duck.webp"
+  },
+  {
+    "id": "heart",
+    "title": "С любовью",
+    "description": "Красное сердце бьётся чуть быстрее.",
+    "tags": [
+      "реакции",
+      "любовь"
+    ],
+    "vibe": "Любовь",
+    "emoji": "❤️",
+    "filename": "heart.gif",
+    "width": 390,
+    "height": 422,
+    "size": 1912359,
+    "durationMs": 2000,
+    "fileUrl": "/picks/heart.gif",
+    "previewUrl": "/picks/heart.webp"
+  },
+  {
+    "id": "frog",
+    "title": "Ну и дела",
+    "description": "Лягушка в шоке. Только что всё было нормально.",
+    "tags": [
+      "реакции",
+      "животные"
+    ],
+    "vibe": "Шок",
+    "emoji": "😱",
+    "filename": "frog.gif",
+    "width": 428,
+    "height": 402,
+    "size": 473180,
+    "durationMs": 2000,
+    "fileUrl": "/picks/frog.gif",
+    "previewUrl": "/picks/frog.webp"
+  },
+  {
+    "id": "ghost",
+    "title": "Бу!",
+    "description": "Маленькое привидение машет рукой среди звёзд.",
+    "tags": [
+      "реакции",
+      "привет"
+    ],
+    "vibe": "Мило",
+    "emoji": "👻",
+    "filename": "ghost.gif",
+    "width": 380,
+    "height": 419,
+    "size": 1372501,
+    "durationMs": 2000,
+    "fileUrl": "/picks/ghost.gif",
+    "previewUrl": "/picks/ghost.webp"
+  },
+  {
+    "id": "garden",
+    "title": "Летний полдень",
+    "description": "Тропинка в зелёных холмах. Ветер шевелит цветы.",
+    "tags": [
+      "пиксели",
+      "пейзажи",
+      "лето"
+    ],
+    "vibe": "Уют",
+    "emoji": "🌿",
+    "filename": "garden.gif",
+    "width": 420,
+    "height": 304,
+    "size": 200637,
+    "durationMs": 3200,
+    "fileUrl": "/picks/garden.gif",
+    "previewUrl": "/picks/garden.webp"
+  },
+  {
+    "id": "ok",
+    "title": "Договорились!",
+    "description": "Большой и уверенный OK. Всё будет сделано.",
+    "tags": [
+      "реакции",
+      "надписи",
+      "работа"
+    ],
+    "vibe": "Смешно",
+    "emoji": "👌",
+    "filename": "ok.gif",
+    "width": 410,
+    "height": 357,
+    "size": 442929,
+    "durationMs": 2000,
+    "fileUrl": "/picks/ok.gif",
+    "previewUrl": "/picks/ok.webp"
+  },
+  {
+    "id": "sleep",
+    "title": "Я на минутку",
+    "description": "Рыжий кот задремал на подушке под шум дождя.",
+    "tags": [
+      "котики",
+      "пиксели",
+      "отдых"
+    ],
+    "vibe": "Уют",
+    "emoji": "💤",
+    "filename": "sleep.gif",
+    "width": 336,
+    "height": 322,
+    "size": 139924,
+    "durationMs": 3200,
+    "fileUrl": "/picks/sleep.gif",
+    "previewUrl": "/picks/sleep.webp"
+  },
+  {
+    "id": "orbit",
+    "title": "Космическая прогулка",
+    "description": "Маленькая планета на краю галактики, где нет никаких дедлайнов.",
+    "tags": [
+      "космос",
+      "отдых"
+    ],
+    "vibe": "Чилл",
+    "emoji": "🪐",
+    "filename": "orbit.gif",
+    "width": 444,
+    "height": 397,
+    "size": 612683,
+    "durationMs": 2000,
+    "fileUrl": "/picks/orbit.gif",
+    "previewUrl": "/picks/orbit.webp"
+  },
+  {
+    "id": "tears",
+    "title": "Плачу",
+    "description": "Слишком много эмоций, слишком мало слов.",
+    "tags": [
+      "реакции",
+      "животные"
+    ],
+    "vibe": "Жиза",
+    "emoji": "😭",
+    "filename": "tears.gif",
+    "width": 424,
+    "height": 441,
+    "size": 593549,
+    "durationMs": 2000,
+    "fileUrl": "/picks/tears.gif",
+    "previewUrl": "/picks/tears.webp"
+  },
+  {
+    "id": "party",
+    "title": "Празднуем!",
+    "description": "Разноцветное конфетти и немного танцев.",
+    "tags": [
+      "реакции",
+      "праздник"
+    ],
+    "vibe": "Смешно",
+    "emoji": "🥳",
+    "filename": "party.gif",
+    "width": 440,
+    "height": 413,
+    "size": 475706,
+    "durationMs": 2000,
+    "fileUrl": "/picks/party.gif",
+    "previewUrl": "/picks/party.webp"
+  }
+]
