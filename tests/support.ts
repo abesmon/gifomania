@@ -39,13 +39,14 @@ export class Client {
     return res.json()
   }
 
-  async upload(data: Buffer, status = 201, name = 'отпуск.gif', metadata?: object | string) {
+  async upload(data: Buffer, status = 201, name = 'отпуск.gif', metadata?: object | string, headers?: Record<string, string>) {
     const form = new FormData()
-    form.append('file', new Blob([new Uint8Array(data)], { type: 'image/gif' }), name)
+    const type = /\.mp4$/i.test(name) ? 'video/mp4' : 'image/gif'
+    form.append('file', new Blob([new Uint8Array(data)], { type }), name)
     if (metadata) form.append('metadata', typeof metadata === 'string' ? metadata : JSON.stringify(metadata))
     const body = new Request('http://localhost/', { method: 'POST', body: form })
     const res = await this.request('POST', '/gifs', status, Buffer.from(await body.arrayBuffer()),
-      { 'content-type': body.headers.get('content-type')! })
+      { 'content-type': body.headers.get('content-type')!, ...headers })
     return res.json()
   }
 }

@@ -10,6 +10,8 @@ services:
       SETUP_CODE: ${SETUP_CODE:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
       MAX_FILE_MB: ${MAX_FILE_MB:-25}
+      MAX_VIDEO_MB: ${MAX_VIDEO_MB:-100}
+      MAX_VIDEO_SECONDS: ${MAX_VIDEO_SECONDS:-60}
       ENABLE_COMMONS: ${ENABLE_COMMONS:-true}
       GIF_SOURCES: ${GIF_SOURCES:-[]}
     volumes:

@@ -1,9 +1,13 @@
 import { strict as assert } from 'node:assert'
-import { readFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { connect, createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { chromium, webkit, type Page } from 'playwright-core'
 import { fixture } from '../support.ts'
+import { videoFixture } from '../video.ts'
 
 const setupCode = 'disposable-local-setup-code'
 const password = 'a-test-only-password'
@@ -40,15 +44,16 @@ async function screenshot(page: Page, id: string) {
   await page.screenshot({ path: join(process.env.SCREENSHOTS, engine + '-' + id + '.png') })
 }
 
-async function drop(page: Page, path: string, name: string) {
+async function drop(page: Page, path: string, name: string, padding = 0) {
   const body = await readFile(path, 'base64')
-  await page.evaluate(({ body, name }) => {
+  await page.evaluate(({ body, name, padding }) => {
     const transfer = new DataTransfer()
-    transfer.items.add(new File([Uint8Array.from(atob(body), c => c.charCodeAt(0))], name, { type: 'image/gif' }))
+    const type = /\.mp4$/i.test(name) ? 'video/mp4' : 'image/gif'
+    transfer.items.add(new File([Uint8Array.from(atob(body), c => c.charCodeAt(0)), new Uint8Array(padding)], name, { type }))
     for (const type of ['dragenter', 'dragover', 'drop']) {
       document.body.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }))
     }
-  }, { body, name })
+  }, { body, name, padding })
 }
 
 async function credentials(page: Page) {
@@ -137,7 +142,7 @@ test('desktop – drop, first login, edit, search, download, drag out, duplicate
   await button(page, 'Каникулы').click()
   await button(page, 'Удалить гифку').click()
   await button(page, 'Удалить').click()
-  await page.getByText('Перетащите GIF сюда').waitFor()
+  await page.getByText('Перетащите GIF или MP4 сюда').waitFor()
   await screenshot(page, 'empty')
 })
 
@@ -150,7 +155,7 @@ test('mobile – sign up, save a pick, batch upload, change density, revoke a ke
   await credentials(page)
   await button(page, 'Создать аккаунт').click()
   await button(page, 'Сейчас всё сделаю').waitFor()
-  await button(page, 'Загрузить GIF').click()
+  await button(page, 'Загрузить GIF или MP4').click()
   await page.locator('input[type=file]').setInputFiles([
     'public/picks/night.gif', 'public/picks/cat.gif', 'public/picks/garden.gif', 'public/mark.svg',
   ])
@@ -192,7 +197,7 @@ test('mouse drag – native file, paused preview, private URL and optional tempo
   await page.getByPlaceholder('Одноразовый код').fill(setupCode)
   await credentials(page)
   await button(page, 'Создать аккаунт').click()
-  await page.getByText('Перетащите GIF сюда').waitFor()
+  await page.getByText('Перетащите GIF или MP4 сюда').waitFor()
   await drop(page, 'public/picks/sunset.gif', 'sun.gif')
   await page.waitForSelector('.open-tile img[src^="blob:"]')
   await page.evaluate(() => {
@@ -300,7 +305,7 @@ test('online provider – only explicit search, preview, import, author and dupl
     return new Response(body, { headers: { 'Content-Type': 'image/gif' } })
   })
   await page.reload()
-  await page.getByText('Перетащите GIF сюда').waitFor()
+  await page.getByText('Перетащите GIF или MP4 сюда').waitFor()
   await button(page, 'Поиск в сети').click()
   const search = page.getByRole('textbox', { name: 'Поиск GIF' })
   await search.fill('закат')
@@ -331,7 +336,7 @@ test('session changes clear other tabs, including open details of a pasted GIF',
   await page.getByPlaceholder('Одноразовый код').fill(setupCode)
   await credentials(page)
   await button(page, 'Создать аккаунт').click()
-  await second.getByText('Перетащите GIF сюда').waitFor()
+  await second.getByText('Перетащите GIF или MP4 сюда').waitFor()
   const body = await readFile('public/picks/garden.gif', 'base64')
   await second.evaluate(body => {
     const clipboard = new DataTransfer()
@@ -347,4 +352,97 @@ test('session changes clear other tabs, including open details of a pasted GIF',
   await button(second, 'Войти').waitFor()
   assert.equal(await second.getByRole('dialog').count(), 0)
   assert.equal(await button(second, 'Сад').count(), 0)
+})
+
+async function loginForUpload(t: TestContext, mobile = false) {
+  const page = await start(t, mobile)
+  const base = new URL(page.url()).origin
+  const auth = await page.request.post(base + '/api/v1/auth/register', { data: { username: 'upload', password, setupCode } })
+  assert.equal(auth.status(), 201)
+  await page.reload()
+  await page.getByText('Перетащите GIF или MP4 сюда').waitFor()
+  return page
+}
+
+test('GIF upload shows intermediate browser-reported progress on a slow connection', async t => {
+  const page = await loginForUpload(t)
+  // Pace real reads from the browser so this works on WebKit as well as Chromium.
+  const origin = new URL(page.url())
+  const proxy = createServer(client => {
+    const upstream = connect(Number(origin.port), '127.0.0.1')
+    upstream.on('error', () => client.destroy())
+    client.on('error', () => upstream.destroy())
+    client.on('close', () => upstream.destroy())
+    client.on('end', () => upstream.end())
+    upstream.pipe(client)
+    let received = 0
+    client.on('data', chunk => {
+      upstream.write(chunk)
+      received += chunk.length
+      if (received >= 128 * 1024) {
+        received = 0
+        client.pause()
+        setTimeout(() => client.resume(), 45)
+      }
+    })
+  })
+  proxy.listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  t.after(() => { proxy.close() })
+  const address = proxy.address()
+  assert.ok(address && typeof address === 'object')
+  await page.goto('http://127.0.0.1:' + address.port)
+  await page.getByText('Перетащите GIF или MP4 сюда').waitFor()
+  // Bytes after the GIF trailer let us exceed OS socket buffers without a large test asset.
+  await drop(page, 'public/picks/cat.gif', 'Гифка с клавиатурой.gif', 12 * 1024 * 1024)
+  const bar = page.getByRole('progressbar', { name: 'Загрузка' })
+  await bar.and(page.locator('[aria-valuenow]:not([aria-valuenow="0"]):not([aria-valuenow="100"])')).waitFor()
+  const value = Number(await bar.getAttribute('aria-valuenow'))
+  assert.ok(value > 0 && value < 100)
+  await page.getByText('Гифка с клавиатурой.gif').waitFor()
+  await screenshot(page, 'upload-progress')
+  await page.getByText('Гифка добавлена').waitFor({ timeout: 16000 })
+  assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '100')
+  await button(page, 'Гифка с клавиатурой').waitFor()
+  await screenshot(page, 'upload-complete')
+})
+
+test('MP4 drop shows real conversion progress and mixed batches finish after a duplicate or failure', async t => {
+  const page = await loginForUpload(t, true)
+  const dir = await mkdtemp(join(tmpdir(), 'gifomania-browser-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  videoFixture(dir, 7, '640x360')
+  const path = join(dir, 'clip.mp4')
+  const input = page.locator('input[type=file]')
+  assert.match((await input.getAttribute('accept'))!, /video\/mp4/)
+  await button(page, 'Загрузить GIF или MP4').click()
+  await page.getByRole('dialog').getByText(/Видео превратится/).waitFor()
+  await screenshot(page, 'mp4-dialog')
+  await page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).click()
+  await drop(page, path, 'Длинное название клипа с видео 2026.MP4')
+  const progress = page.getByRole('progressbar', { name: /Конвертирую в GIF/ })
+  await progress.and(page.locator('[aria-valuenow]:not([aria-valuenow="0"])')).waitFor({ timeout: 16000 })
+  assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+  await screenshot(page, 'mp4-conversion')
+  await page.getByText('Гифка добавлена').waitFor({ timeout: 20000 })
+  await button(page, 'Длинное название клипа с видео 2026').waitFor()
+  const catalog = await (await page.request.get(new URL('/api/v1/gifs', page.url()).href)).json()
+  assert.equal(catalog.total, 1)
+  assert.equal(catalog.items[0].filename, 'Длинное название клипа с видео 2026.gif')
+  const original = await page.request.get(new URL(catalog.items[0].fileUrl, page.url()).href)
+  assert.equal(original.headers()['content-type'], 'image/gif')
+  assert.equal((await original.body()).toString('ascii', 0, 6), 'GIF89a')
+  await input.setInputFiles([
+    { name: 'clip.mp4', mimeType: 'video/mp4', buffer: await readFile(path) },
+    { name: 'повреждён.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a video') },
+    { name: 'дом.gif', mimeType: 'image/gif', buffer: await readFile('public/picks/night.gif') },
+  ])
+  await button(page, 'Подробнее').click()
+  await page.getByRole('progressbar', { name: /Конвертирую в GIF.*1 из 3/ }).waitFor()
+  await screenshot(page, 'mp4-queue')
+  await page.getByText('Добавлено 1 из 3').waitFor({ timeout: 20000 })
+  await page.getByText('Уже есть в коллекции').waitFor()
+  await page.getByText('Нужен файл в формате GIF или MP4.').waitFor()
+  await button(page, 'дом').waitFor()
+  assert.equal(await page.locator('.tile').count(), 2)
 })

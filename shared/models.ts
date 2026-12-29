@@ -6,7 +6,14 @@ export type Session = {
   setupRequired: boolean
   setupFromEnv: boolean
   maxBytes: number
+  maxVideoBytes: number
+  maxVideoSeconds: number
   providers: Provider[]
+}
+
+export type Processing = {
+  stage: 'checking' | 'converting' | 'optimizing' | 'saving'
+  percent: number | null
 }
 
 export type Metadata = {

@@ -1,4 +1,4 @@
-import type { ApiToken, ErrorResponse, Gif, Library, Metadata, Page, Pick, SearchPage, Session } from '../shared/models.ts'
+import type { ApiToken, ErrorResponse, Gif, Library, Metadata, Page, Pick, Processing, SearchPage, Session } from '../shared/models.ts'
 
 export class ApiError extends Error {
   code: string
@@ -12,22 +12,73 @@ export class ApiError extends Error {
 
 export const errorMessage = (e: unknown) => e instanceof ApiError ? e.message : 'Не удалось связаться с сервером. Проверьте соединение.'
 
+function apiError(status: number, error?: ErrorResponse | null) {
+  if (error?.code === 'unauthorized') window.dispatchEvent(new Event('sessionexpired'))
+  return new ApiError(error?.message ? error : {
+    code: 'error', message: status === 413 ? 'Файл слишком большой.' : 'Ошибка сервера. Попробуйте ещё раз.',
+  })
+}
+
 async function request<T>(path: string, method = 'GET', data?: object, signal?: AbortSignal): Promise<T> {
-  const form = data instanceof FormData
   const res = await fetch('/api/v1' + path, {
     method,
     signal,
-    headers: data && !form ? { 'Content-Type': 'application/json' } : {},
-    body: data ? form ? data : JSON.stringify(data) : undefined,
+    headers: data ? { 'Content-Type': 'application/json' } : {},
+    body: data ? JSON.stringify(data) : undefined,
   })
   if (res.status === 204) return undefined as T
-  if (!res.ok) {
-    const fallback = { code: 'error', message: res.status === 413 ? 'Файл слишком большой.' : 'Ошибка сервера. Попробуйте ещё раз.' }
-    const error = await res.json().catch(() => fallback) as ErrorResponse
-    if (error.code === 'unauthorized') window.dispatchEvent(new Event('sessionexpired'))
-    throw new ApiError(error.message ? error : fallback)
-  }
+  if (!res.ok) throw apiError(res.status, await res.json().catch(() => null))
   return res.json()
+}
+
+export type UploadProgress = Processing | { stage: 'uploading'; percent: number | null }
+export const isVideo = (file: File) => /\.mp4$/i.test(file.name) || file.type === 'video/mp4'
+
+// XHR reports bytes sent. Once the body is transferred the POST stays open
+// until the GIF is ready. Only slow requests need a separate progress check.
+async function upload(file: File, onProgress: (progress: UploadProgress) => void, signal: AbortSignal) {
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
+  const xhr = new XMLHttpRequest()
+  const stop = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  async function poll() {
+    try {
+      const state = await request<Processing | undefined>('/uploads/' + id, 'GET', undefined, stop.signal)
+      if (state && !stop.signal.aborted) onProgress(state)
+    } catch { /* The original request still reports success or failure. */ }
+    if (!stop.signal.aborted) timer = setTimeout(poll, 500)
+  }
+  const abort = () => xhr.abort()
+  try {
+    return await new Promise<Gif>((resolve, reject) => {
+      signal.throwIfAborted()
+      const data = new FormData()
+      data.append('file', file)
+      xhr.upload.onprogress = event => {
+        const percent = event.lengthComputable && event.total ? Math.floor(100 * event.loaded / event.total) : null
+        onProgress({ stage: 'uploading', percent })
+      }
+      xhr.upload.onload = () => {
+        onProgress({ stage: isVideo(file) ? 'checking' : 'saving', percent: null })
+        timer = setTimeout(poll, 350)
+      }
+      xhr.onload = () => {
+        if (xhr.status === 201 && xhr.response?.id) resolve(xhr.response)
+        else reject(apiError(xhr.status, xhr.response))
+      }
+      xhr.onerror = xhr.ontimeout = () => reject(new Error('Upload failed'))
+      xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'))
+      signal.addEventListener('abort', abort, { once: true })
+      xhr.open('POST', '/api/v1/gifs')
+      xhr.setRequestHeader('X-Upload-Id', id)
+      xhr.responseType = 'json'
+      xhr.send(data)
+    })
+  } finally {
+    clearTimeout(timer)
+    stop.abort()
+    signal.removeEventListener('abort', abort)
+  }
 }
 
 export const api = {
@@ -42,11 +93,7 @@ export const api = {
   revokeToken: (id: string) => request<void>('/tokens/' + id, 'DELETE'),
   stats: (signal: AbortSignal) => request<Library>('/library', 'GET', undefined, signal),
   list: (query: URLSearchParams, signal: AbortSignal) => request<Page<Gif>>('/gifs?' + query, 'GET', undefined, signal),
-  upload: (file: File) => {
-    const data = new FormData()
-    data.append('file', file)
-    return request<Gif>('/gifs', 'POST', data)
-  },
+  upload,
   save: (id: string, data: Partial<Metadata>) => request<Gif>('/gifs/' + id, 'PATCH', data),
   remove: (id: string) => request<void>('/gifs/' + id, 'DELETE'),
   transfer: (id: string, key: string) => request<{ expiresAt: string }>('/gifs/' + id + '/transfer', 'POST', { key }),

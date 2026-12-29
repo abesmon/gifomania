@@ -78,7 +78,7 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
   const tags = view === 'picks' ? catalog.pickTags : online ? [] : stats.data?.tags ?? []
   const vibes = view === 'picks' ? catalog.pickVibes : stats.data?.vibes ?? []
   const changeFilter = (patch: Partial<Filter>) => setFilter(prev => ({ ...prev, ...patch }))
-  const uploads = useUploads(session.maxBytes, refresh)
+  const uploads = useUploads(session, refresh)
   const submitSearch = () => {
     const q = filter.search.trim()
     if (q && submitted === q) catalog.retry()
@@ -213,8 +213,8 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
   const empty = !catalog.loading && !catalog.error && !catalog.items.length
   const filtered = filter.tag || filter.search.trim() || filter.vibe
   const topActions = <>
-    <button className="button primary upload-button" type="button" aria-label="Загрузить GIF" onClick={showUpload}>
-      <Upload size={19} strokeWidth={2.2} /><span>Загрузить GIF</span>
+    <button className="button primary upload-button" type="button" aria-label="Загрузить GIF или MP4" onClick={showUpload}>
+      <Upload size={19} strokeWidth={2.2} /><span>Загрузить<span className="upload-formats"> GIF или MP4</span></span>
     </button>
     {user ? <button className="profile-button" aria-label="Настройки аккаунта" title={user.username} onClick={() => setPopup('account')}>
       <span className="avatar">{user.username[0]?.toUpperCase()}</span><ChevronDown size={16} />
@@ -237,7 +237,7 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
           {online && <button className="button search-submit" disabled={!filter.search.trim() || catalog.loading}>Найти</button>}
         </form>
         <div className="top-actions">{topActions}</div>
-        <input hidden multiple type="file" accept="image/gif,.gif" ref={files} onChange={e => {
+        <input hidden multiple type="file" accept="image/gif,.gif,video/mp4,.mp4" ref={files} onChange={e => {
           acceptFiles(Array.from(e.target.files ?? []))
           e.target.value = ''
         }} />
@@ -269,7 +269,7 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
         <Heart /><h2>Здесь будет избранное</h2><p>Нажмите на сердечко в углу гифки, чтобы добавить её сюда.</p>
         <button className="button" onClick={() => go('mine')}>К коллекции</button>
       </div> : <div className="empty-library">
-        <DropPrompt max={session.maxBytes} choose={() => files.current?.click()} />
+        <DropPrompt limits={session} choose={() => files.current?.click()} />
         <button className="text-button" onClick={() => go('picks')}><Compass size={18} />Посмотреть подборку GIF</button>
       </div>)}
       {!catalog.loading && !catalog.error && catalog.more && <div className="more"><button className="button" onClick={catalog.more}>Показать ещё</button></div>}
@@ -278,13 +278,13 @@ function Workspace({ session, setSession }: { session: Session; setSession: (nex
     {popup === 'tags' && <TagBrowser items={tags} active={filter.tag} choose={chooseTag} close={close} />}
     {popup === 'help' && <Help close={close} openKeys={showKeys} />}
     {popup === 'auth' && <AuthDialog session={session} done={signedIn} close={close} />}
-    {popup === 'upload' && <UploadDialog max={session.maxBytes} close={close} choose={() => files.current?.click()} />}
+    {popup === 'upload' && <UploadDialog limits={session} close={close} choose={() => files.current?.click()} />}
     {(popup === 'account' || popup === 'keys') && <AccountDialog session={session} stats={stats.data} logout={logout} keys={popup === 'keys'}
       links={links === 'on'} changeLinks={enabled => setLinks(enabled ? 'on' : 'off')} close={close} />}
     {detail && <Details key={keyOf(detail)} item={detail} active={playing || online} stats={stats.data} close={() => setDetail(undefined)}
       saved={gif => { updated(gif); setDetail(undefined); setToast({ message: 'Изменения сохранены' }) }}
       removed={() => { if (isOwn(detail)) remove(detail.id) }} added={!!imports[keyOf(detail)]} add={() => add(detail)} />}
-    {dragging && <div className="drop-overlay"><DropPrompt max={session.maxBytes} /></div>}
+    {dragging && <div className="drop-overlay"><DropPrompt limits={session} /></div>}
     <div className="notifications">
       {importing && <div className="toast"><LoaderCircle size={19} className="spin" />Добавляю в коллекцию…</div>}
       {toast && <div role="status" className="toast">

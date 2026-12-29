@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gifomania API",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Для клиентских приложений используйте ключ из настроек аккаунта и заголовок Authorization с типом Bearer. Изменения настроек безопасности требуют cookie сессии."
   },
   "servers": [
@@ -661,14 +661,30 @@
         "tags": [
           "Коллекция"
         ],
-        "summary": "Загрузить один GIF",
-        "parameters": [],
+        "summary": "Загрузить GIF или преобразовать MP4 в GIF",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Upload-Id",
+            "required": false,
+            "description": "Случайный идентификатор для GET /uploads/{id}.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "multipart/form-data": {
               "schema": {
                 "$ref": "#/components/schemas/Upload"
+              },
+              "encoding": {
+                "file": {
+                  "contentType": "image/gif, video/mp4"
+                }
               }
             }
           }
@@ -704,8 +720,18 @@
               }
             }
           },
+          "408": {
+            "description": "Конвертация прервана или заняла слишком много времени.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "Повтор файла, занятый логин или ключ передачи. Для duplicate в поле existing возвращается GIF.",
+            "description": "Дублирующийся GIF (duplicate, ссылка на карточку в existing) или активная загрузка с тем же идентификатором.",
             "content": {
               "application/json": {
                 "schema": {
@@ -715,7 +741,7 @@
             }
           },
           "413": {
-            "description": "Превышен лимит",
+            "description": "Превышен лимит размера исходного файла или готового GIF.",
             "content": {
               "application/json": {
                 "schema": {
@@ -735,7 +761,84 @@
             }
           },
           "422": {
-            "description": "Ошибка проверки GIF",
+            "description": "Неподдерживаемый, повреждённый или слишком длинный файл, превышено разрешение.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Конвертер занят. Повторите запрос позже.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Для MP4 требуется доступный FFmpeg на сервере.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "В ответе на MP4 сервер возвращает готовый GIF без звука. Передача идентификатора загрузки для просмотра прогресса необязательна."
+      }
+    },
+    "/uploads/{id}": {
+      "get": {
+        "operationId": "getUploadProgress",
+        "tags": [
+          "Коллекция"
+        ],
+        "summary": "Текущий этап обработки файла",
+        "description": "Статус доступен владельцу только во время исходного POST /gifs с заголовком X-Upload-Id. Итоговый ответ приходит на POST.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Идёт обработка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Processing"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Нет активной загрузки с этим идентификатором в текущем аккаунте."
+          },
+          "400": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна авторизация",
             "content": {
               "application/json": {
                 "schema": {
@@ -1671,13 +1774,22 @@
             "type": "boolean"
           },
           "maxBytes": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Лимит GIF в байтах, включая результат конвертации."
           },
           "providers": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Provider"
             }
+          },
+          "maxVideoBytes": {
+            "type": "integer",
+            "description": "Лимит исходного MP4 в байтах."
+          },
+          "maxVideoSeconds": {
+            "type": "integer",
+            "description": "Максимальная длительность MP4 в секундах."
           }
         },
         "required": [
@@ -1686,7 +1798,9 @@
           "setupRequired",
           "setupFromEnv",
           "maxBytes",
-          "providers"
+          "providers",
+          "maxVideoBytes",
+          "maxVideoSeconds"
         ]
       },
       "Credentials": {
@@ -2189,7 +2303,7 @@
           "file": {
             "type": "string",
             "format": "binary",
-            "contentMediaType": "image/gif"
+            "description": "Один GIF или MP4 с видеодорожкой."
           },
           "metadata": {
             "type": "string",
@@ -2228,6 +2342,34 @@
         },
         "required": [
           "expiresAt"
+        ]
+      },
+      "Processing": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "checking",
+              "converting",
+              "optimizing",
+              "saving"
+            ]
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 99,
+            "description": "Процент текущего прохода или null для проверки и сохранения."
+          }
+        },
+        "required": [
+          "stage",
+          "percent"
         ]
       }
     }

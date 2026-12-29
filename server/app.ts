@@ -11,6 +11,7 @@ import { HttpError } from './errors.ts'
 import { createLibrary } from './library.ts'
 import { createSources, registerProviders } from './providers.ts'
 import { registerLibrary, registerTransfers } from './routes.ts'
+import { registerUploads } from './uploads.ts'
 
 const csp = [
   "default-src 'self'", "img-src 'self' data: blob:", "style-src 'self' 'unsafe-inline'",
@@ -18,7 +19,7 @@ const csp = [
 ].join('; ')
 
 export async function buildApp(config: Config, logger = false) {
-  const app = Fastify({ logger, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 32 * 1024, requestTimeout: 120_000 })
+  const app = Fastify({ logger, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 32 * 1024, requestTimeout: 600_000 })
   const db = openDatabase(config.dataDir)
   const library = createLibrary(db, config)
   const sources = createSources(config)
@@ -72,11 +73,12 @@ export async function buildApp(config: Config, logger = false) {
     })
     await api.register(cookie)
     await api.register(multipart, {
-      limits: { files: 1, fields: 1, fileSize: config.maxBytes, fieldSize: 16_384, parts: 3 },
+      limits: { files: 1, fields: 1, fileSize: Math.max(config.maxBytes, config.maxVideoBytes), fieldSize: 16_384, parts: 3 },
     })
     await api.register(rateLimit, { global: false })
     registerAuth(api, db, config, sources.map(({ id, name }) => ({ id, name })))
     registerLibrary(api, library, config)
+    registerUploads(api, library, config)
     registerTransfers(api, library, db)
     registerProviders(api, library, sources, config)
   }, { prefix: '/api/v1' })

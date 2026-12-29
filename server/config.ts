@@ -27,6 +27,8 @@ const environment = z.object({
   SETUP_CODE: z.string().trim().max(1024).default(''),
   PUBLIC_URL: z.union([z.literal(''), httpUrl]).default(''),
   MAX_FILE_MB: z.coerce.number().int().min(1).max(100).default(25),
+  MAX_VIDEO_MB: z.coerce.number().int().min(1).max(256).default(100),
+  MAX_VIDEO_SECONDS: z.coerce.number().int().min(1).max(120).default(60),
   ENABLE_COMMONS: bool(true),
   GIF_SOURCES: z.string().default('[]'),
 })
@@ -56,6 +58,8 @@ export function getConfig(env: NodeJS.ProcessEnv) {
     setupCode: cfg.SETUP_CODE,
     origin: cfg.PUBLIC_URL && new URL(cfg.PUBLIC_URL).origin,
     maxBytes: cfg.MAX_FILE_MB * 1024 * 1024,
+    maxVideoBytes: cfg.MAX_VIDEO_MB * 1024 * 1024,
+    maxVideoSeconds: cfg.MAX_VIDEO_SECONDS,
     commons: cfg.ENABLE_COMMONS,
     sources,
   }

@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Pick } from '../shared/models.ts'
 import { findSession, requireUser, sessionHash } from './auth.ts'
@@ -12,43 +12,10 @@ import { listSchema, metadataSchema, type GifLibrary } from './library.ts'
 
 type ById = { Params: { id: string } }
 
-async function getUpload(request: FastifyRequest) {
-  if (!request.isMultipart()) throw new HttpError(415, 'multipart_required', 'Ожидается multipart/form-data.')
-  let image: { data: Buffer; name: string } | undefined
-  let metadata: unknown = {}
-  for await (const part of request.parts()) {
-    if (part.type === 'file') {
-      if (part.fieldname !== 'file') {
-        part.file.resume()
-        throw new HttpError(400, 'invalid_file_field', 'Файл нужно передать в поле file.')
-      }
-      image = { data: await part.toBuffer(), name: part.filename || 'image.gif' }
-    } else {
-      if (part.fieldname !== 'metadata' || part.valueTruncated) {
-        throw new HttpError(400, 'invalid_field', 'Допустимы только поля file и metadata.')
-      }
-      try {
-        metadata = typeof part.value === 'string' ? JSON.parse(part.value) : part.value
-      } catch {
-        throw new HttpError(400, 'invalid_metadata', 'В поле metadata ожидается JSON.')
-      }
-    }
-  }
-  if (!image) throw new HttpError(400, 'missing_file', 'Добавьте GIF в поле file.')
-  return { ...image, metadata: metadataSchema.parse(metadata) }
-}
-
 export function registerLibrary(app: FastifyInstance, library: GifLibrary, config: Config) {
   app.get('/library', async request => library.stats(requireUser(request).id))
   app.get('/gifs', async request => library.list(requireUser(request).id, listSchema.parse(request.query)))
   app.get<ById>('/gifs/:id', async request => library.find(requireUser(request).id, request.params.id))
-
-  app.post('/gifs', async (request, reply) => {
-    const user = requireUser(request)
-    const upload = await getUpload(request)
-    const gif = await library.add(user.id, upload.data, upload.name, upload.metadata)
-    return reply.code(201).header('Location', '/api/v1/gifs/' + gif.id).send(gif)
-  })
 
   app.patch<ById>('/gifs/:id', async request => {
     const user = requireUser(request)

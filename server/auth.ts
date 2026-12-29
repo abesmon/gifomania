@@ -89,7 +89,8 @@ export function registerAuth(app: FastifyInstance, db: DatabaseSync, config: Con
 
   function session(user: User | null): Session {
     const setupRequired = needsSetup()
-    return { user, providers, maxBytes: config.maxBytes, registrationOpen: config.registrationOpen,
+    return { user, providers, maxBytes: config.maxBytes, maxVideoBytes: config.maxVideoBytes,
+      maxVideoSeconds: config.maxVideoSeconds, registrationOpen: config.registrationOpen,
       setupRequired, setupFromEnv: setupRequired && !!config.setupCode }
   }
 
