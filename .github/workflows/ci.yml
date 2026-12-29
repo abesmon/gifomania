@@ -71,9 +71,9 @@ jobs:
         include:
           - engine: chromium
             runner: ubuntu-24.04
-          # Exercise the Apple drag pasteboard and native file hand-off on macOS.
+          # Native drag needs macOS. The arm64 queue can expire before a job starts.
           - engine: webkit
-            runner: macos-15
+            runner: macos-26-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,12 +94,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Install WebKit and FFmpeg
         if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-          HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: |
-          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
           node_modules/.bin/playwright-core install webkit
+          # Static Intel builds linked from ffmpeg.org/download.html.
+          mkdir "$RUNNER_TEMP/media-tools"
+          cd "$RUNNER_TEMP/media-tools"
+          for tool in ffmpeg ffprobe; do
+            curl -fsSL --retry 3 "https://evermeet.cx/ffmpeg/$tool-9.1.zip" -o "$tool.zip"
+          done
+          echo '9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a  ffmpeg.zip' | shasum -a 256 -c -
+          echo 'fe81b028c213d6387a5c6b315692b3ceddcd31eb6dae55bbcae257a862573918  ffprobe.zip' | shasum -a 256 -c -
+          unzip -q ffmpeg.zip ffmpeg
+          unzip -q ffprobe.zip ffprobe
+          echo "$PWD" >> "$GITHUB_PATH"
       - run: npm run test:e2e
         env:
           BROWSER: ${{ matrix.engine }}
